@@ -15,10 +15,10 @@ Aceite: baseline reproduzível, riscos documentados, decisão de fonte; M0.3 pod
 ## M1 — Robustez e custo do tracking (P0; depende M0.1)
 - [x] M1.1 Isolar falhas entre consultas por publicação, atualização e reconciliação; respeitar pausa global e não avançar checkpoint em falha. [Evidências](PROGRESS.md#m11--isolamento-de-falhas--9-de-dezembro-de-2026).
 - [x] M1.2 Persistir cooldown do provider (Retry-After quando disponível); distinguir 429/503, aplicar backoff limitado e jitter; evitar disputa entre busca e scheduler. [Evidências](PROGRESS.md#m12--cooldown-persistente-do-provedor--9-de-dezembro-de-2026).
-- [ ] M1.3 Manter uma instância explicitamente; impedir sobreposição por obra; recuperar jobs interrompidos; testar restart durante processamento.
-- [ ] M1.4 Testar paginação mutável, teto de 10 mil e cobertura parcial; não ocultar lacunas. Definir política de correções e capítulos órfãos preservando IDs e progresso futuro.
-- [ ] M1.5 Introduzir next_sync_at e seleção limitada de obras acompanhadas; intervalos configuráveis (15–60 min ativas, 12h mensais, 7 dias hiato, finalizadas sob demanda). Reativar ao seguir novamente. Não eliminar dados ao deixar de seguir.
-- [ ] M1.6 Medir ciclo, chamadas por provider, fila atrasada, memória e checkpoints. Comparar feed global autorizado versus polling atual; só migrar se evidência justificar.
+- [x] M1.3 Manter uma instância explicitamente; impedir sobreposição por obra; recuperar jobs interrompidos; testar restart durante processamento.
+- [x] M1.4 Testar paginação mutável, teto de 10 mil e cobertura parcial; não ocultar lacunas. Definir política de correções e capítulos órfãos preservando IDs e progresso futuro.
+- [x] M1.5 Introduzir next_sync_at e seleção limitada de obras acompanhadas; intervalos configuráveis (15–60 min ativas, 12h mensais, 7 dias hiato, finalizadas sob demanda). Reativar ao seguir novamente. Não eliminar dados ao deixar de seguir.
+- [x] M1.6 Medir ciclo, chamadas por provider, fila atrasada, memória e checkpoints. Comparar feed global autorizado versus polling atual; só migrar se evidência justificar. [Medição e decisão](PROGRESS.md#m16--medição-do-tracking-e-comparação-de-alternativas).
 Aceite: testes de falha, replay, concorrência, restart, rate limit e cobertura parcial; nenhum checkpoint perdido; ciclo cabe no orçamento de requisições documentado.
 
 ## M2 — Identidade e segurança (P0; depende M0.1)

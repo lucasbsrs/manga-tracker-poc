@@ -6,6 +6,7 @@ import br.com.mangatracker.catalog.web.ProviderHttpFailure;
 import br.com.mangatracker.chapter.ChapterFeed.RateLimited;
 import br.com.mangatracker.chapter.ChapterFeed.ServiceCooldown;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.net.SocketTimeoutException;
 import java.time.Clock;
 import java.time.Duration;
@@ -167,7 +168,8 @@ class MangaDexSearchTest {
             state.updateAndGet(previous -> previous.merge(invocation.getArgument(0)));
             return null;
         }).when(store).save(any(State.class));
-        return new MangaDexSearch(RestClient.builder(), new MangaDexRequestGate(Clock.systemUTC(), store), upstream.baseUrl(),
+        return new MangaDexSearch(RestClient.builder(), new MangaDexRequestGate(Clock.systemUTC(), store),
+                new SimpleMeterRegistry(), upstream.baseUrl(),
                 "MangaTrackerPOC/0.1", Duration.ofSeconds(2), readTimeout);
     }
 }

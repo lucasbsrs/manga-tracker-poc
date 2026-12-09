@@ -31,7 +31,7 @@ import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "tracker.sync.interval=PT2S", "tracker.sync.initial-delay=PT4S"
+        "tracker.sync.poll-interval=PT2S", "tracker.sync.initial-delay=PT4S"
 })
 @DirtiesContext
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
@@ -86,6 +86,11 @@ class ScheduledDetectionTest {
 
         upstream.stubFor(get(urlPathEqualTo(FEED)).withQueryParam("order[updatedAt]", equalTo("asc"))
                 .atPriority(1).willReturn(page(2, detected + "," + invalid)));
+        await(() -> jdbc.sql("""
+                SELECT count(*) FROM sync_run WHERE status = 'COMPLETED' AND publications_inserted = 2
+                """).query(Long.class).single() == 1);
+        jdbc.sql("UPDATE manga SET next_sync_at = CAST('2025-04-01T12:00:00Z' AS timestamptz) WHERE id = :id")
+                .param("id", id).update();
         await(() -> jdbc.sql("""
                 SELECT count(*) FROM sync_run replay
                 WHERE replay.status = 'COMPLETED' AND replay.publications_inserted = 0

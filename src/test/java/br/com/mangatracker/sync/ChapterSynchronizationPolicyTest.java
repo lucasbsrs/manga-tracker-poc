@@ -13,6 +13,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.NullSource;
@@ -21,14 +23,54 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class ChapterSynchronizationPolicyTest {
+    @Test
+    void stopsIncrementalScanAtProviderCeilingWithoutConfirmingItsWindow() {
+        Instant now = Instant.parse("2025-04-02T12:00:00Z");
+        Instant since = now.minus(Duration.ofHours(1));
+        var target = new Target(1, "mangadex", "manga", since, now);
+        var feed = mock(ChapterFeed.class);
+        when(feed.provider()).thenReturn(target.provider());
+        when(feed.fetchChanges(eq("manga"), eq(Change.PUBLISHED), eq(since), eq(100), anyInt()))
+                .thenAnswer(invocation -> {
+                    int offset = invocation.getArgument(4);
+                    return new ChapterFeed.Page(IntStream.range(offset, offset + 100)
+                            .mapToObj(index -> new ChapterFeed.Publication("id-" + index, null, "1", null,
+                                    "en", since, since)).toList(), 10_001);
+                });
+        when(feed.fetchChanges("manga", Change.UPDATED, since, 100, 0))
+                .thenReturn(new ChapterFeed.Page(List.of(), 0));
+        var store = mock(SyncStore.class);
+        when(store.dueTargets(now)).thenReturn(List.of(target));
+        when(store.startRun(1, SyncStore.Trigger.SCHEDULED, now, now)).thenReturn(2L);
+        when(store.startScan(eq(target), any(), eq(now), eq(Duration.ofHours(1)))).thenReturn(since);
+        when(store.commitPage(eq(target), eq(2L), any(), anyList(), anyInt(), eq(now), any()))
+                .thenReturn(new PageWrite(0, 0, 0, List.of()));
+        var metrics = new SimpleMeterRegistry();
+        try {
+            new ChapterSynchronization(store, new ChapterImportLock(), List.of(feed), metrics,
+                    Clock.fixed(now, ZoneOffset.UTC), Runnable::run).tick();
+        } finally {
+            metrics.close();
+        }
+
+        verify(feed, times(100)).fetchChanges(eq("manga"), eq(Change.PUBLISHED), eq(since), eq(100), anyInt());
+        verify(feed).fetchChanges("manga", Change.PUBLISHED, since, 100, 9_900);
+        verify(store, times(100)).commitPage(eq(target), eq(2L), eq(Scan.PUBLISHED), anyList(), anyInt(),
+                eq(now), isNull());
+        verify(store).commitPage(target, 2L, Scan.UPDATED, List.of(), 0, now, now);
+        verify(store).finish(2L, SyncStore.Outcome.PARTIAL, "PROVIDER_RESULT_LIMIT", now);
+    }
+
     @ParameterizedTest
     @NullSource
     @EnumSource(value = Scan.class, names = {"PUBLISHED", "UPDATED"})
@@ -40,7 +82,7 @@ class ChapterSynchronizationPolicyTest {
         var feed = mock(ChapterFeed.class);
         when(feed.provider()).thenReturn(target.provider());
         var store = mock(SyncStore.class);
-        when(store.targets()).thenReturn(List.of(target));
+        when(store.dueTargets(now)).thenReturn(List.of(target));
         when(store.startRun(1, SyncStore.Trigger.SCHEDULED, now, now)).thenReturn(2L);
         when(store.startScan(eq(target), any(), eq(now), eq(Duration.ofHours(1)))).thenReturn(lowerBound);
         when(store.commitPage(eq(target), eq(2L), any(), anyList(), anyInt(), eq(now), eq(now)))
@@ -93,7 +135,7 @@ class ChapterSynchronizationPolicyTest {
         var feed = mock(ChapterFeed.class);
         when(feed.provider()).thenReturn(target.provider());
         var store = mock(SyncStore.class);
-        when(store.targets()).thenReturn(List.of(target));
+        when(store.dueTargets(now)).thenReturn(List.of(target));
         when(store.startRun(1, SyncStore.Trigger.SCHEDULED, now, now)).thenReturn(2L);
         when(store.startScan(eq(target), any(), eq(now), eq(Duration.ofHours(1)))).thenReturn(trackingStarted);
         when(store.commitPage(target, 2L, Scan.PUBLISHED, List.of(), 0, now, now))

@@ -56,7 +56,7 @@ Cada publicação inclui `publishAt`, `firstSeenAt` e `detectionDelaySeconds`. O
 
 ## Sincronização automática
 
-Uma instância da aplicação sincroniza as obras cadastradas a cada 15 minutos. A primeira execução usa o início do rastreamento como referência. As consultas por publicação e por atualização usam checkpoints independentes e releem uma hora de sobreposição. Uma falha mantém o último marco confirmado da consulta interrompida.
+Uma instância seleciona obras acompanhadas com sincronização vencida, em lotes de até 20 por padrão. O agendador verifica a fila a cada minuto. A cadência padrão é de 15 minutos para obras ativas, 12 horas para mensais e sete dias para hiato. Obras finalizadas são sincronizadas sob demanda. A primeira execução usa o início do rastreamento como referência. As consultas por publicação e por atualização usam checkpoints independentes e releem uma hora de sobreposição. Uma falha mantém o último marco confirmado da consulta interrompida.
 
 ```shell
 curl -i -X POST 'http://127.0.0.1:8080/api/mangas/1/sync'
@@ -64,9 +64,13 @@ curl 'http://127.0.0.1:8080/api/mangas/1/sync-runs?limit=20&offset=0'
 curl 'http://127.0.0.1:8080/actuator/metrics/tracker.sync.detection.delay'
 ```
 
+Consulte o acompanhamento em `GET /api/mangas/{id}/tracking`. Para pausá-lo, envie `PUT /api/mangas/{id}/tracking` com `{"enabled":false,"cadence":"ACTIVE"}`. Reative com `enabled:true` e a cadência desejada. Os capítulos e o histórico são preservados.
+
 O gatilho manual retorna `202 Accepted`. O histórico retorna as execuções mais recentes primeiro, com estado, duração em milissegundos, contagens e código de resultado.
 
 Use `GET /actuator/metrics` para listar as métricas disponíveis depois de uma execução. Entre elas estão `tracker.sync.runs`, `tracker.sync.duration`, `tracker.sync.pages`, `tracker.sync.retries`, `tracker.sync.rate.limited`, `tracker.sync.publications.inserted` e `tracker.sync.detection.delay`. A métrica de atraso é registrada quando há uma publicação nova com data de publicação elegível.
+
+Para acompanhar capacidade, consulte `tracker.provider.requests`, `tracker.sync.cycle.duration`, `tracker.sync.queue.due`, `tracker.sync.queue.oldest.seconds`, `tracker.sync.checkpoint.age.seconds` e `jvm.memory.used`. Os indicadores de fila e checkpoint são atualizados ao fim de cada ciclo.
 
 Para reproduzir a validação controlada, execute `mvn -B -ntp clean verify` com o PostgreSQL de testes em execução e `POSTGRES_PORT` apontando para a porta publicada. O teste `ScheduledDetectionTest` usa WireMock e o agendador real.
 

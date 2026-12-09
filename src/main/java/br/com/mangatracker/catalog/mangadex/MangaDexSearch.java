@@ -4,6 +4,7 @@ import br.com.mangatracker.catalog.MangaSearch;
 import br.com.mangatracker.catalog.MangaMetadataSource;
 import br.com.mangatracker.chapter.ChapterFeed;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.time.Duration;
@@ -36,7 +37,7 @@ class MangaDexSearch implements MangaSearch, MangaMetadataSource, ChapterFeed {
     private final RestClient client;
     private final MangaDexRequestGate gate;
 
-    MangaDexSearch(RestClient.Builder builder, MangaDexRequestGate gate,
+    MangaDexSearch(RestClient.Builder builder, MangaDexRequestGate gate, MeterRegistry metrics,
                    @Value("${mangadex.base-url}") String baseUrl,
                    @Value("${mangadex.user-agent}") String userAgent,
                    @Value("${mangadex.connect-timeout}") Duration connectTimeout,
@@ -50,8 +51,13 @@ class MangaDexSearch implements MangaSearch, MangaMetadataSource, ChapterFeed {
         };
         factory.setConnectTimeout(connectTimeout);
         factory.setReadTimeout(readTimeout);
+        var requests = metrics.counter("tracker.provider.requests", "provider", "mangadex");
         this.client = builder.baseUrl(baseUrl)
                 .requestFactory(factory)
+                .requestInterceptor((request, body, execution) -> {
+                    requests.increment();
+                    return execution.execute(request, body);
+                })
                 .defaultHeader(HttpHeaders.USER_AGENT, userAgent)
                 .defaultHeader(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
                 .build();

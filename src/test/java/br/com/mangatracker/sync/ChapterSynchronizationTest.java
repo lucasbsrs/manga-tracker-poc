@@ -72,7 +72,7 @@ class ChapterSynchronizationTest {
     void replaysPartialPagesAndPersistsIndependentCheckpointsWithoutRetryingRateLimits() {
         assertThat(tasks.getScheduledTasks()).anySatisfy(task ->
                 assertThat(task.getTask()).isInstanceOfSatisfying(FixedRateTask.class, schedule -> {
-                    assertThat(schedule.getIntervalDuration()).isEqualTo(Duration.ofMinutes(15));
+                    assertThat(schedule.getIntervalDuration()).isEqualTo(Duration.ofMinutes(1));
                     assertThat(schedule.getInitialDelayDuration()).isEqualTo(Duration.ofMinutes(15));
                 }));
         String path = "/manga/" + registerManga() + "/feed";
@@ -113,16 +113,30 @@ class ChapterSynchronizationTest {
         assertThat(metrics.get("tracker.sync.detection.delay").timer().count()).isEqualTo(2);
 
         upstream.resetAll();
+        Instant lastConfirmed = clock.now;
+        clock.now = clock.now.plus(Duration.ofMinutes(15));
+        stubPage(path, "publishAt", "2025-04-01T11:15:00", 0, 3, publication(firstId, "1"));
+        stubPage(path, "publishAt", "2025-04-01T11:15:00", 1, 2, publication(firstId, "1"));
+        stubPage(path, "updatedAt", "2025-04-01T11:15:00", 0, 0, "");
+        sync.tick();
+        assertThat(latestRun()).isEqualTo("PARTIAL");
+        assertThat(jdbc.sql("SELECT result_code FROM sync_run ORDER BY id DESC LIMIT 1")
+                .query(String.class).single()).isEqualTo("PROVIDER_FEED_CHANGED");
+        assertThat(checkpoint("PUBLISHED").confirmed()).isEqualTo(lastConfirmed);
+        assertThat(checkpoint("UPDATED").confirmed()).isEqualTo(clock.now);
+        assertThat(publications()).isEqualTo(2L);
+
+        upstream.resetAll();
         upstream.stubFor(query(path, "publishAt", "2025-04-01T11:15:00", 0)
                 .willReturn(aResponse().withStatus(429).withHeader("Retry-After", "900")));
-        Instant lastConfirmed = clock.now;
+        Instant lastUpdated = clock.now;
         clock.now = clock.now.plus(Duration.ofMinutes(15));
         sync.tick();
         assertThat(latestRun()).isEqualTo("DEFERRED");
         sync.tick();
         assertThat(latestRun()).isEqualTo("DEFERRED");
         assertThat(checkpoint("PUBLISHED").confirmed()).isEqualTo(lastConfirmed);
-        assertThat(checkpoint("UPDATED").confirmed()).isEqualTo(lastConfirmed);
+        assertThat(checkpoint("UPDATED").confirmed()).isEqualTo(lastUpdated);
         assertThat(metrics.get("tracker.sync.rate.limited").counter().count()).isEqualTo(1);
         var response = http.getForEntity("/api/providers/mangadex/manga?title=Blue%20Lock", String.class);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);

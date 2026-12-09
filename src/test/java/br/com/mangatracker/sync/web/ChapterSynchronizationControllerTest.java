@@ -36,8 +36,9 @@ class ChapterSynchronizationControllerTest {
         var target = new Target(1, "mangadex", "manga", now, now);
         var store = mock(SyncStore.class);
         var feed = mock(ChapterFeed.class);
-        when(store.targets()).thenReturn(List.of(target));
+        when(store.dueTargets(now)).thenReturn(List.of(target));
         when(store.target(1)).thenReturn(Optional.of(target));
+        when(store.enqueue(1, now)).thenReturn(true);
         when(store.startRun(1, Trigger.MANUAL, now, now)).thenReturn(2L);
         var since = now.minus(Duration.ofHours(1));
         when(store.startScan(eq(target), any(), eq(now), eq(Duration.ofHours(1)))).thenReturn(since);

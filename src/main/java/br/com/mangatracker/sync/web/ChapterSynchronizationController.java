@@ -3,13 +3,17 @@ package br.com.mangatracker.sync.web;
 import br.com.mangatracker.catalog.ImportManga.NotFound;
 import br.com.mangatracker.catalog.MangaSearch.Unavailable;
 import br.com.mangatracker.sync.ChapterSynchronization;
+import br.com.mangatracker.sync.SyncStore.Cadence;
 import br.com.mangatracker.sync.SyncStore.Run;
+import br.com.mangatracker.sync.SyncStore.Tracking;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -46,6 +50,21 @@ class ChapterSynchronizationController {
         return new RunPage(synchronization.history(mangaId, limit, offset), limit, offset);
     }
 
+    @GetMapping("/api/mangas/{mangaId}/tracking")
+    Tracking tracking(@PathVariable long mangaId) {
+        requirePositive(mangaId);
+        return synchronization.tracking(mangaId);
+    }
+
+    @PutMapping("/api/mangas/{mangaId}/tracking")
+    Tracking configureTracking(@PathVariable long mangaId, @RequestBody TrackingRequest request) {
+        requirePositive(mangaId);
+        if (request.enabled() == null || request.cadence() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "enabled and cadence are required");
+        }
+        return synchronization.configureTracking(mangaId, request.enabled(), request.cadence());
+    }
+
     @ExceptionHandler(NotFound.class)
     @ResponseStatus(HttpStatus.NOT_FOUND)
     void notFound() {}
@@ -57,4 +76,5 @@ class ChapterSynchronizationController {
     }
 
     record RunPage(List<Run> data, int limit, int offset) {}
+    record TrackingRequest(Boolean enabled, Cadence cadence) {}
 }

@@ -122,3 +122,47 @@ docker compose -p manga-tracker-m01-baseline down
 - **Validação:** `mvn -B -ntp clean verify` em PostgreSQL isolado na porta 55437, banco final `manga_tracker_m12_final`, terminou com **BUILD SUCCESS**, **30 testes aprovados**, zero falhas, erros ou ignorados, em 32,965 s. A suíte cobre recriar o limitador com prazos e bloqueio persistidos, preferência pelo maior prazo de `429`, `503` com pausa, compartilhamento da cota, resposta REST `429` com cabeçalho e ausência de tráfego ao provedor durante a pausa. O banco isolado começou vazio e aplicou V1–V4.
 - **Operação e rollback:** README, arquitetura, código, testes e plano atualizados. Custo recorrente adicional de **R$ 0/mês**. Em um rollback do JAR, preserve V4 e mantenha o tráfego de integração suspenso enquanto houver cooldown ou bloqueio ativo, pois o JAR anterior não lê esse estado persistido. A coleta M0.3 segue com o próprio JAR e banco.
 - Próxima tarefa de implementação: **M1.3**, pendente de aprovação.
+
+## M1.3 · Exclusão e retomada após reinício
+
+**Concluída.** Pedidos manuais são persistidos como `PENDING` antes do `202`. Um lock de sessão PostgreSQL limita a execução a um worker por esquema. O lock por obra também protege a carga histórica. Ao retomar, um pedido pendente mantém seu ID, enquanto uma execução interrompida fica no histórico como `INTERRUPTED` e é repetida a partir dos checkpoints confirmados. O gatilho manual e o horário de solicitação são preservados.
+
+- `mvn -B -ntp clean verify` com PostgreSQL isolado na porta 55438, banco `manga_tracker_m13`: **31 testes aprovados**, zero falhas, erros ou ignorados, em 1 min 28 s. O teste iniciou processos Java reais, recusou importação concorrente em outra instância, encerrou o worker durante a segunda página e confirmou recuperação do pedido em execução e do pendente, sem duplicar publicação nem perder `firstSeenAt`.
+- O esquema existente suporta `PENDING`. Custo recorrente adicional de **R$ 0/mês**. Para voltar ao JAR anterior, drene os pedidos pendentes primeiro, pois o JAR anterior não os promove. A coleta M0.3 segue isolada.
+
+## M1.4 · Cobertura parcial e correções
+
+**Concluída.** Repetição de ID, variação de total, quebra de ordem e página vazia prematura sinalizam instabilidade. A carga histórica expõe `PARTIAL`; a sincronização registra `PROVIDER_FEED_CHANGED` e preserva o marco confirmado. O teto de 10.000 itens continua explícito. Mutações invisíveis para paginação por offset permanecem uma limitação.
+
+- Correções preservam o ID e a primeira observação da publicação. O capítulo órfão mantém seu ID físico e fica fora da listagem. A regra para progresso futuro preserva o vínculo existente e exige revisão explícita para transferi-lo.
+- `mvn -B -ntp clean verify` com PostgreSQL isolado na porta 55438 e banco `manga_tracker_m14`: **32 testes aprovados**, zero falhas, erros ou ignorados, em 1 min 22 s. WireMock e PostgreSQL cobriram mutação durante paginação, preservação do checkpoint, deduplicação e mudança de capítulo com retenção do ID órfão. A carga no teto foi testada com 10.000 IDs distintos.
+- Nenhuma migration nova e custo recorrente adicional de **R$ 0/mês**. O rollback do JAR mantém a estrutura de dados.
+
+## M1.5 · Agendamento por obra
+
+**Concluída.** A V5 adiciona `next_sync_at`, ativação e cadência por obra. O agendador seleciona um lote limitado de pedidos abertos e obras com sincronização vencida. A configuração padrão usa 15 minutos para obras ativas, 12 horas para mensais, sete dias para hiato e sincronização manual para finalizadas. O operador controla ativação e cadência em `GET/PUT /api/mangas/{id}/tracking`. Desativar ou reativar preserva o catálogo, capítulos, checkpoints e histórico. O controle por usuário ficará na biblioteca da M3.
+
+- O agendador verifica a fila a cada minuto por padrão e só executa obras vencidas. `tracker.sync.interval` configura a cadência ativa entre 15 e 60 minutos. `tracker.sync.batch-size` limita cada lote, com padrão 20 e máximo 100.
+- `mvn -B -ntp clean verify` em PostgreSQL isolado na porta 55438, banco `manga_tracker_m15`: **33 testes aprovados**, zero falhas, erros ou ignorados, em 57,895 s. A suíte validou lote limitado, cadências, trabalho manual para obra finalizada e pausa/reativação pela API, preservando o histórico e o ID da obra.
+- Uma verificação adicional com `psql` aplicou V1–V4, inseriu dados e aplicou V5 em `manga_tracker_m15_upgrade`. Obras ativas, em hiato e finalizadas receberam as cadências esperadas e o vínculo entre obra, capítulo e publicação manteve os IDs. A primeira tentativa de selecionar V1–V4 usou um filtro de nomes incompatível com o PowerShell e parou antes de inserir dados. A repetição com o filtro corrigido passou.
+- Custo recorrente adicional de **R$ 0/mês**. A V5 é aditiva. Ao voltar ao JAR antigo, preserve V5 e desabilite o tráfego de sincronização até a revisão, pois o JAR antigo ignora as preferências de acompanhamento.
+
+## M1.6 · Medição do tracking e comparação de alternativas
+
+### Medição reproduzível
+
+PostgreSQL isolado na porta 55438, WireMock, 22 obras ativas vencidas e o lote padrão de 20. Cada consulta retornou uma página vazia. O primeiro ciclo mediu 40 chamadas reais ao WireMock, 19,863 s de duração, 98.252.400 bytes de heap JVM em uso e duas obras ainda na fila. A idade do item mais antigo e do checkpoint de atualização mais antigo foi de 139,906 s. O segundo ciclo processou as duas obras restantes com quatro chamadas e zerou a fila. As métricas foram verificadas pelo Actuator. Heap JVM descreve o uso no instante da leitura e não mede o total de memória do host ou o pico.
+
+O lote saudável observado coube no intervalo de inspeção de um minuto. A cota local permanece em uma permissão a cada 500 ms. Retentativas, páginas adicionais e reconciliação podem alongar um ciclo. Esses casos ficam limitados pela cota e pelos tetos por consulta e aparecem nas métricas de duração e fila. O ensaio local não estima cobertura real nem garante a mesma latência em produção.
+
+### Polling por obra e feed global
+
+| Opção | Custo e cobertura |
+| --- | --- |
+| Feed por obra atual | Duas chamadas por obra com uma página por consulta. Usa marcos independentes e consulta apenas a coorte. Foram 40 chamadas para 20 obras no ensaio. |
+| `GET /chapter` global | A OpenAPI permite janelas por publicação e atualização, limite de 100 por página e filtro por um único mangá. Sem o filtro, as duas janelas paginam também itens fora da coorte, e o limite de 10.000 pode truncar resultados. O custo mínimo é uma página por janela; em termos de volume, é a soma das páginas dos dois recortes globais, incluindo publicações alheias. [OpenAPI do MangaDex](https://gitlab.com/mangadex-pub/mangadex-api-docs/-/blob/main/static/api.yaml#L1756) · [Limites de coleção](https://gitlab.com/mangadex-pub/mangadex-api-docs/-/blob/main/2-limitations.md) |
+| `GET /list/{id}/feed` | Agrega a coorte se houver lista autorizada e atualizada. Com até 500 itens por página, pode usar uma chamada por janela em cenário pequeno. A manutenção da lista e os marcos em mudanças de membros precisam ser validados antes de trocar a estratégia. [OpenAPI do MangaDex](https://gitlab.com/mangadex-pub/mangadex-api-docs/-/blob/main/static/api.yaml#L2281) |
+
+**Decisão:** manter o polling por obra. A comparação dos feeds agregados é documental, sem chamadas globais reais, alterações de listas externas ou evidência de cobertura que justifique migração. A coleta M0.3 continua com seu próprio JAR e banco. Custo recorrente adicional de **R$ 0/mês**.
+
+`mvn -B -ntp clean verify` no banco limpo `manga_tracker_m16_final` encerrou com **35 testes aprovados**, zero falhas, erros ou ignorados, em 1 min 47 s. A suíte inclui teto de paginação incremental sem avanço de marco, retentativas, retomada após perda do processo, exclusão por obra, deduplicação e resposta a limites do provedor. Os pontos de medição foram adicionados sem migration nesta tarefa. O lote autorizado deste ciclo termina na M1.6.

@@ -12,13 +12,18 @@ import br.com.mangatracker.chapter.ChapterFeed.ServiceCooldown;
 import br.com.mangatracker.chapter.ChapterFeed.TransientFailure;
 import br.com.mangatracker.chapter.ChapterImportLock;
 import br.com.mangatracker.chapter.ChapterHistory.PageWrite;
+import br.com.mangatracker.chapter.FeedCoverage;
 import br.com.mangatracker.sync.SyncStore.Outcome;
+import br.com.mangatracker.sync.SyncStore.QueueSnapshot;
+import br.com.mangatracker.sync.SyncStore.Cadence;
 import br.com.mangatracker.sync.SyncStore.Run;
 import br.com.mangatracker.sync.SyncStore.Scan;
 import br.com.mangatracker.sync.SyncStore.Target;
 import br.com.mangatracker.sync.SyncStore.Trigger;
+import br.com.mangatracker.sync.SyncStore.Tracking;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.Timer;
 import java.time.Clock;
 import java.time.Duration;
@@ -28,6 +33,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.function.ToDoubleFunction;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -45,6 +51,7 @@ public class ChapterSynchronization {
     private static final int PAGE_SIZE = 100;
     private static final int RESULT_LIMIT = 10_000;
     private static final int MAX_ATTEMPTS = 3;
+    private static final long SCHEDULER_LOCK = 0;
 
     private final SyncStore store;
     private final ChapterImportLock lock;
@@ -52,6 +59,7 @@ public class ChapterSynchronization {
     private final MeterRegistry metrics;
     private final Clock clock;
     private final TaskExecutor worker;
+    private volatile QueueSnapshot queue = new QueueSnapshot(0, 0, 0, 0, 0);
 
     public ChapterSynchronization(SyncStore store, ChapterImportLock lock, List<ChapterFeed> feeds,
                                   MeterRegistry metrics, Clock clock,
@@ -62,12 +70,43 @@ public class ChapterSynchronization {
         this.metrics = metrics;
         this.clock = clock;
         this.worker = worker;
+        Gauge.builder("tracker.sync.queue.due", this, sync -> sync.queue.dueWorks()).register(metrics);
+        Gauge.builder("tracker.sync.queue.oldest.seconds", this, sync -> sync.queue.oldestDueSeconds())
+                .baseUnit("seconds").register(metrics);
+        ageGauge("PUBLISHED", QueueSnapshot::publishedAgeSeconds);
+        ageGauge("UPDATED", QueueSnapshot::updatedAgeSeconds);
+        ageGauge("RECONCILE", QueueSnapshot::reconciliationAgeSeconds);
     }
 
-    @Scheduled(fixedRateString = "${tracker.sync.interval:PT15M}",
+    @Scheduled(fixedRateString = "${tracker.sync.poll-interval:PT1M}",
             initialDelayString = "${tracker.sync.initial-delay:PT15M}", scheduler = "chapterSyncScheduler")
     public void tick() {
-        for (var target : store.targets()) {
+        if (!lock.acquire(SCHEDULER_LOCK)) {
+            return;
+        }
+        var sample = Timer.start(metrics);
+        try {
+            runScheduled();
+        } finally {
+            try {
+                var snapshot = store.queueSnapshot(clock.instant());
+                if (snapshot != null) {
+                    queue = snapshot;
+                }
+            } finally {
+                sample.stop(metrics.timer("tracker.sync.cycle.duration"));
+                lock.release(SCHEDULER_LOCK);
+            }
+        }
+    }
+
+    private void ageGauge(String query, ToDoubleFunction<QueueSnapshot> age) {
+        Gauge.builder("tracker.sync.checkpoint.age.seconds", this, sync -> age.applyAsDouble(sync.queue))
+                .tag("query", query).baseUnit("seconds").register(metrics);
+    }
+
+    private void runScheduled() {
+        for (var target : store.dueTargets(clock.instant())) {
             var feed = feeds.get(target.provider());
             if (feed == null || !lock.acquire(target.id())) {
                 continue;
@@ -86,17 +125,51 @@ public class ChapterSynchronization {
         if (!lock.acquire(mangaId)) {
             throw new AlreadyRunning();
         }
+        boolean submitted = false;
         try {
-            worker.execute(() -> runLocked(target, feed, Trigger.MANUAL, requestedAt));
-        } catch (RejectedExecutionException ex) {
-            lock.release(mangaId);
-            throw new Unavailable("Synchronization worker unavailable", ex);
+            if (!store.enqueue(mangaId, requestedAt)) {
+                throw new AlreadyRunning();
+            }
+            try {
+                worker.execute(() -> runManual(target, feed, requestedAt));
+                submitted = true;
+            } catch (RejectedExecutionException ex) {
+                log.warn("Manual synchronization for manga {} remains queued for the next cycle", mangaId);
+            }
+        } finally {
+            if (!submitted) {
+                lock.release(mangaId);
+            }
+        }
+    }
+
+    private void runManual(Target target, ChapterFeed feed, Instant requestedAt) {
+        try {
+            if (lock.acquire(SCHEDULER_LOCK)) {
+                try {
+                    synchronize(target, feed, Trigger.MANUAL, requestedAt);
+                } finally {
+                    lock.release(SCHEDULER_LOCK);
+                }
+            }
+        } catch (RuntimeException ex) {
+            log.error("Unable to run manual chapter synchronization for manga {}", target.id(), ex);
+        } finally {
+            lock.release(target.id());
         }
     }
 
     public List<Run> history(long mangaId, int limit, int offset) {
         store.target(mangaId).orElseThrow(NotFound::new);
         return store.runs(mangaId, limit, offset);
+    }
+
+    public Tracking tracking(long mangaId) {
+        return store.tracking(mangaId).orElseThrow(NotFound::new);
+    }
+
+    public Tracking configureTracking(long mangaId, boolean enabled, Cadence cadence) {
+        return store.configureTracking(mangaId, enabled, cadence, clock.instant()).orElseThrow(NotFound::new);
     }
 
     private void runLocked(Target target, ChapterFeed feed, Trigger trigger, Instant requestedAt) {
@@ -122,9 +195,11 @@ public class ChapterSynchronization {
                     continue;
                 }
                 try {
-                    if (!scan(target, runId, feed, query, cutoff) && outcome == Outcome.COMPLETED) {
+                    String partial = scan(target, runId, feed, query, cutoff);
+                    if (partial != null && (outcome == Outcome.COMPLETED
+                            || (outcome == Outcome.PARTIAL && "PROVIDER_FEED_CHANGED".equals(partial)))) {
                         outcome = Outcome.PARTIAL;
-                        code = "PROVIDER_RESULT_LIMIT";
+                        code = partial;
                     }
                 } catch (ProviderCooldown | ProviderBlocked ex) {
                     throw ex;
@@ -164,31 +239,31 @@ public class ChapterSynchronization {
 
     public static class AlreadyRunning extends RuntimeException {}
 
-    private boolean scan(Target target, long runId, ChapterFeed feed, Scan scan, Instant cutoff) {
+    private String scan(Target target, long runId, ChapterFeed feed, Scan scan, Instant cutoff) {
         Instant start = store.startScan(target, scan, cutoff, OVERLAP);
         Change change = scan == Scan.UPDATED ? Change.UPDATED : Change.PUBLISHED;
+        var coverage = new FeedCoverage(change::timestamp);
         int offset = 0;
         while (offset < RESULT_LIMIT) {
             int limit = Math.min(PAGE_SIZE, RESULT_LIMIT - offset);
             var page = fetch(target, feed, scan, change, start, limit, offset);
-            if (page.publications().isEmpty() && offset < page.total()) {
-                throw new Unavailable("Chapter feed ended before its reported total");
-            }
+            coverage.observe(page, offset);
             int nextOffset = offset + page.publications().size();
             boolean pastCutoff = page.publications().stream().anyMatch(item -> after(change.timestamp(item), cutoff));
-            boolean completed = nextOffset >= page.total() || pastCutoff;
+            boolean end = page.publications().isEmpty() || nextOffset >= page.total()
+                    || (pastCutoff && coverage.stable());
             var eligible = page.publications().stream()
                     .filter(item -> !after(change.timestamp(item), cutoff) && !after(item.publishAt(), cutoff))
                     .toList();
             var written = store.commitPage(target, runId, scan, eligible, nextOffset, clock.instant(),
-                    completed ? cutoff : null);
+                    end && coverage.stable() ? cutoff : null);
             recordPage(target, written);
-            if (completed) {
-                return true;
+            if (end) {
+                return coverage.stable() ? null : "PROVIDER_FEED_CHANGED";
             }
             offset = nextOffset;
         }
-        return false;
+        return coverage.stable() ? "PROVIDER_RESULT_LIMIT" : "PROVIDER_FEED_CHANGED";
     }
 
     private ChapterFeed.Page fetch(Target target, ChapterFeed feed, Scan scan, Change change,

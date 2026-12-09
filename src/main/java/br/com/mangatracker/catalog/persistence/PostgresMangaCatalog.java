@@ -47,8 +47,12 @@ class PostgresMangaCatalog implements MangaCatalog {
     @Override
     public ImportResult insert(ExternalReference reference, Metadata metadata, Instant trackingStartedAt) {
         var inserted = jdbc.sql("""
-                INSERT INTO manga (provider, external_id, titles, original_language, status, tracking_started_at)
-                VALUES (:provider, :externalId, CAST(:titles AS jsonb), :language, :status, :trackingStartedAt)
+                INSERT INTO manga (provider, external_id, titles, original_language, status, tracking_started_at,
+                                   tracking_cadence)
+                VALUES (:provider, :externalId, CAST(:titles AS jsonb), :language, :status, :trackingStartedAt,
+                        CASE lower(CAST(:status AS text))
+                            WHEN 'completed' THEN 'ON_DEMAND' WHEN 'cancelled' THEN 'ON_DEMAND'
+                            WHEN 'hiatus' THEN 'HIATUS' ELSE 'ACTIVE' END)
                 ON CONFLICT (provider, external_id) DO NOTHING
                 RETURNING *
                 """)
