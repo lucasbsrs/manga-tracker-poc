@@ -1,0 +1,174 @@
+package br.com.mangatracker.sync;
+
+import br.com.mangatracker.catalog.MangaSearch.Unavailable;
+import br.com.mangatracker.chapter.ChapterFeed;
+import br.com.mangatracker.chapter.ChapterFeed.Change;
+import br.com.mangatracker.chapter.ChapterFeed.RateLimitPaused;
+import br.com.mangatracker.chapter.ChapterFeed.RateLimited;
+import br.com.mangatracker.chapter.ChapterFeed.TransientFailure;
+import br.com.mangatracker.chapter.ChapterImportLock;
+import br.com.mangatracker.chapter.ChapterHistory.PageWrite;
+import br.com.mangatracker.sync.SyncStore.Outcome;
+import br.com.mangatracker.sync.SyncStore.Scan;
+import br.com.mangatracker.sync.SyncStore.Target;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Timer;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+@Component
+public class ChapterSynchronization {
+    private static final Logger log = LoggerFactory.getLogger(ChapterSynchronization.class);
+    private static final Duration OVERLAP = Duration.ofHours(1);
+    private static final Duration RECONCILIATION_INTERVAL = Duration.ofDays(1);
+    private static final int PAGE_SIZE = 100;
+    private static final int RESULT_LIMIT = 10_000;
+    private static final int MAX_ATTEMPTS = 3;
+
+    private final SyncStore store;
+    private final ChapterImportLock lock;
+    private final Map<String, ChapterFeed> feeds;
+    private final MeterRegistry metrics;
+    private final Clock clock;
+
+    public ChapterSynchronization(SyncStore store, ChapterImportLock lock, List<ChapterFeed> feeds,
+                                  MeterRegistry metrics, Clock clock) {
+        this.store = store;
+        this.lock = lock;
+        this.feeds = feeds.stream().collect(Collectors.toUnmodifiableMap(ChapterFeed::provider, Function.identity()));
+        this.metrics = metrics;
+        this.clock = clock;
+    }
+
+    @Scheduled(fixedRateString = "${tracker.sync.interval:PT15M}",
+            initialDelayString = "${tracker.sync.initial-delay:PT15M}")
+    public void tick() {
+        for (var target : store.targets()) {
+            var feed = feeds.get(target.provider());
+            if (feed == null || !lock.acquire(target.id())) {
+                continue;
+            }
+            try {
+                synchronize(target, feed);
+            } catch (RuntimeException ex) {
+                log.error("Unable to record chapter synchronization for manga {}", target.id(), ex);
+            } finally {
+                lock.release(target.id());
+            }
+        }
+    }
+
+    private void synchronize(Target target, ChapterFeed feed) {
+        Instant cutoff = clock.instant();
+        long runId = store.startRun(target.id(), cutoff);
+        var timer = Timer.start(metrics);
+        Outcome outcome = Outcome.COMPLETED;
+        String code = null;
+        try {
+            boolean published = scan(target, runId, feed, Scan.PUBLISHED, cutoff);
+            boolean updated = scan(target, runId, feed, Scan.UPDATED, cutoff);
+            boolean reconciled = target.lastFullScanAttemptAt().plus(RECONCILIATION_INTERVAL).isAfter(cutoff)
+                    || scan(target, runId, feed, Scan.RECONCILE, cutoff);
+            if (!published || !updated || !reconciled) {
+                outcome = Outcome.PARTIAL;
+                code = "PROVIDER_RESULT_LIMIT";
+            }
+        } catch (RateLimited ex) {
+            outcome = Outcome.DEFERRED;
+            code = "RATE_LIMITED";
+            counter("tracker.sync.rate.limited", target.provider()).increment();
+        } catch (RateLimitPaused ex) {
+            outcome = Outcome.DEFERRED;
+            code = "RATE_LIMIT_PAUSE_ACTIVE";
+        } catch (RuntimeException ex) {
+            outcome = Outcome.FAILED;
+            code = ex instanceof Unavailable ? "PROVIDER_UNAVAILABLE" : "SYNC_ERROR";
+            log.warn("Chapter synchronization failed for manga {}, run {}", target.id(), runId, ex);
+        }
+        store.finish(runId, outcome, code, clock.instant());
+        timer.stop(Timer.builder("tracker.sync.duration").tags("provider", target.provider(),
+                "outcome", outcome.name()).register(metrics));
+        metrics.counter("tracker.sync.runs", "provider", target.provider(), "outcome", outcome.name()).increment();
+        log.info("Chapter synchronization {} for manga {}, run {}", outcome, target.id(), runId);
+    }
+
+    private boolean scan(Target target, long runId, ChapterFeed feed, Scan scan, Instant cutoff) {
+        Instant start = store.startScan(target, scan, cutoff, OVERLAP);
+        Change change = scan == Scan.UPDATED ? Change.UPDATED : Change.PUBLISHED;
+        int offset = 0;
+        while (offset < RESULT_LIMIT) {
+            int limit = Math.min(PAGE_SIZE, RESULT_LIMIT - offset);
+            var page = fetch(target, feed, scan, change, start, limit, offset);
+            if (page.publications().isEmpty() && offset < page.total()) {
+                throw new Unavailable("Chapter feed ended before its reported total");
+            }
+            int nextOffset = offset + page.publications().size();
+            boolean pastCutoff = page.publications().stream().anyMatch(item -> after(change.timestamp(item), cutoff));
+            boolean completed = nextOffset >= page.total() || pastCutoff;
+            var eligible = page.publications().stream()
+                    .filter(item -> !after(change.timestamp(item), cutoff) && !after(item.publishAt(), cutoff))
+                    .toList();
+            var written = store.commitPage(target, runId, scan, eligible, nextOffset, clock.instant(),
+                    completed ? cutoff : null);
+            recordPage(target, written);
+            if (completed) {
+                return true;
+            }
+            offset = nextOffset;
+        }
+        return false;
+    }
+
+    private ChapterFeed.Page fetch(Target target, ChapterFeed feed, Scan scan, Change change,
+                                   Instant start, int limit, int offset) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return scan == Scan.RECONCILE ? feed.fetchChapters(target.externalId(), limit, offset)
+                        : feed.fetchChanges(target.externalId(), change, start, limit, offset);
+            } catch (TransientFailure ex) {
+                if (attempt >= MAX_ATTEMPTS) {
+                    throw ex;
+                }
+                counter("tracker.sync.retries", target.provider()).increment();
+                try {
+                    Thread.sleep(Duration.ofMillis(500L * attempt));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new Unavailable("Synchronization interrupted during retry", interrupted);
+                }
+            }
+        }
+    }
+
+    private void recordPage(Target target, PageWrite written) {
+        String provider = target.provider();
+        counter("tracker.sync.pages", provider).increment();
+        counter("tracker.sync.publications.inserted", provider).increment(written.inserted());
+        counter("tracker.sync.publications.updated", provider).increment(written.updated());
+        counter("tracker.sync.detection.invalid", provider).increment(written.invalidDelays());
+        if (!written.detectionDelays().isEmpty()) {
+            var timer = Timer.builder("tracker.sync.detection.delay").tag("provider", provider)
+                    .publishPercentileHistogram().register(metrics);
+            written.detectionDelays().forEach(delay -> timer.record(Math.round(delay * 1_000), TimeUnit.MILLISECONDS));
+        }
+    }
+
+    private Counter counter(String name, String provider) {
+        return metrics.counter(name, "provider", provider);
+    }
+
+    private static boolean after(Instant instant, Instant cutoff) {
+        return instant != null && instant.isAfter(cutoff);
+    }
+}

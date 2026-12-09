@@ -1,0 +1,63 @@
+# Manga Tracker POC
+
+Prova de conceito de rastreamento automático de lançamentos de mangás, inspirada no MangaTime. O objetivo é importar o histórico disponível no MangaDex, detectar novas publicações em ciclos de 15 minutos e medir quanto tempo leva até a primeira observação local.
+
+A aplicação permite buscar e cadastrar obras do MangaDex no PostgreSQL, importar o histórico sob demanda e acompanhar novas publicações automaticamente.
+
+## Documentação
+
+- [Requisitos](docs/REQUIREMENTS.md) — escopo, critérios de aceite, contrato e restrições do MangaDex.
+- [Arquitetura](docs/ARCHITECTURE.md) — modelo de dados, API REST, sincronização e métricas.
+- [Plano de implementação](docs/IMPLEMENTATION_PLAN.md) — tarefas incrementais, dependências e testes.
+- [Relatório de validação](docs/VALIDATION.md) — resultados da suíte, cobertura observada, atraso medido e próximos passos.
+
+## Execução local
+
+Pré-requisitos locais: JDK 21, Maven e Docker com o plugin Compose.
+
+```shell
+docker compose up -d --wait postgres
+mvn verify
+mvn spring-boot:run
+```
+
+Consulte `http://127.0.0.1:8080/actuator/health` para verificar a inicialização e a conexão com o banco. As migrations são aplicadas durante a inicialização. Execute os testes de integração apontando para um PostgreSQL dedicado a testes. Os padrões locais de banco, usuário e senha são `manga_tracker` e a porta padrão é `5432`. Para sobrescrevê-los, use `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` e `POSTGRES_PORT` no ambiente do terminal.
+
+## Buscar no MangaDex
+
+```shell
+curl "http://127.0.0.1:8080/api/providers/mangadex/manga?title=Blue%20Lock&limit=5&offset=0"
+```
+
+A resposta contém os IDs externos, os títulos localizados e os campos `limit`, `offset` e `total`. Quando o MangaDex está indisponível, a aplicação retorna HTTP `503`.
+
+## Importar e consultar uma obra
+
+```shell
+curl -i -H 'Content-Type: application/json' \
+  -d '{"provider":"mangadex","externalId":"4141c5dc-c525-4df5-afd7-cc7d192a832f"}' \
+  http://127.0.0.1:8080/api/mangas
+```
+
+O primeiro cadastro retorna `201 Created` com o endereço local no cabeçalho `Location`. Use esse endereço em `GET /api/mangas/{id}` para consultar a obra pelo ID interno. Repetir o cadastro retorna `200 OK` com a mesma obra, mesmo se o MangaDex estiver indisponível. A resposta contém `id`, `provider`, `externalId`, `title`, `originalLanguage`, `status` da obra e `trackingStartedAt`.
+
+## Importar e consultar o histórico
+
+Substitua `1` pelo ID interno devolvido no cadastro.
+
+```shell
+curl -X POST 'http://127.0.0.1:8080/api/mangas/1/chapters/import'
+curl 'http://127.0.0.1:8080/api/mangas/1/chapters?language=pt-br&limit=20&offset=0'
+```
+
+A carga manual percorre páginas do feed e retorna `COMPLETED` ou `PARTIAL` com a quantidade de entradas percorridas. Uma falha do provedor retorna `503`, e páginas já confirmadas continuam disponíveis. Repita o POST para refazer a varredura sem duplicar capítulos ou publicações. A consulta da obra expõe `chapterHistoryStatus`. Para consultar um capítulo específico, use `GET /api/mangas/{id}/chapters/{chapterId}`.
+
+## Sincronização automática
+
+Uma instância da aplicação sincroniza as obras cadastradas a cada 15 minutos. A primeira execução usa o início do rastreamento como referência. As consultas por publicação e por atualização usam checkpoints independentes e releem uma hora de sobreposição. Uma falha mantém o último marco confirmado da consulta interrompida.
+
+Use `GET /actuator/metrics` para listar as métricas disponíveis depois de uma execução. Entre elas estão `tracker.sync.runs`, `tracker.sync.duration`, `tracker.sync.pages`, `tracker.sync.retries`, `tracker.sync.rate.limited`, `tracker.sync.publications.inserted` e `tracker.sync.detection.delay`. A métrica de atraso é registrada quando há uma publicação nova com data de publicação elegível.
+
+## Créditos
+
+Os metadados da integração inicial são fornecidos pelo [MangaDex](https://mangadex.org/). A POC acompanha publicações por metadados autorizados e não oferece leitura de capítulos.
