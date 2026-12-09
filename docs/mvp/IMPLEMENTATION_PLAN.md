@@ -19,6 +19,7 @@ Aceite: baseline reproduzível, riscos documentados, decisão de fonte; M0.3 pod
 - [x] M1.4 Testar paginação mutável, teto de 10 mil e cobertura parcial; não ocultar lacunas. Definir política de correções e capítulos órfãos preservando IDs e progresso futuro.
 - [x] M1.5 Introduzir next_sync_at e seleção limitada de obras acompanhadas; intervalos configuráveis (15–60 min ativas, 12h mensais, 7 dias hiato, finalizadas sob demanda). Reativar ao seguir novamente. Não eliminar dados ao deixar de seguir.
 - [x] M1.6 Medir ciclo, chamadas por provider, fila atrasada, memória e checkpoints. Comparar feed global autorizado versus polling atual; só migrar se evidência justificar. [Medição e decisão](PROGRESS.md#m16--medição-do-tracking-e-comparação-de-alternativas).
+- [ ] M1.7 (P1) Investigar os timeouts de consulta de capítulos e feed observados durante a sincronização. Reproduzir com feed controlado, medir as consultas durante o ciclo e validar a leitura durante o processamento e a visibilidade de uma publicação nova após a conclusão. Incluir na resposta `202` uma referência à execução para que o cliente possa consultar o estado do pedido específico.
 Aceite: testes de falha, replay, concorrência, restart, rate limit e cobertura parcial; nenhum checkpoint perdido; ciclo cabe no orçamento de requisições documentado.
 
 ## M2 — Identidade e segurança (P0; depende M0.1)
@@ -48,11 +49,14 @@ Frontend e integração com o backend validados. [Resultados de M5](PROGRESS.md#
 - [x] M5.2 Login, convite, navegação, dashboard/feed, busca, detalhes, biblioteca, perfil. Estados loading/empty/error/partial; layout mobile-first, teclado, contraste e labels acessíveis.
 - [x] M5.3 Ações de progresso, filtros, paginação, proteção de rotas apenas como UX (backend autoriza); sem tokens em localStorage.
 - [x] M5.4 Testes unitários e fluxo E2E: convite -> login -> buscar -> seguir -> histórico -> marcar -> feed -> logout.
+- [ ] M5.5 (P2) Orientar a recuperação quando a busca externa estiver indisponível. Em resposta a um `503`, informar que a biblioteca continua acessível, oferecer acesso a ela e indicar quando tentar novamente se a API informar um prazo. Validar com uma falha simulada do provedor.
+- [ ] M5.6 (P2) Explicar a cobertura por idioma nos detalhes da obra. Quando o filtro não retornar publicações, exibir “Nenhum capítulo conhecido neste idioma”. Indicar separadamente quando o total oficial for desconhecido. Validar com uma obra que tenha capítulos em um idioma e nenhum no idioma selecionado.
 Aceite: build reproduzível, fluxo completo desktop e celular, erros de provider tratados sem perder dados.
 
 ## M6 — Operação e deploy econômico (P0; depende M1–M5)
 - [ ] M6.1 Dockerfile multi-stage backend e frontend, Compose produção separado, Caddy HTTPS, PostgreSQL em volume persistente sem porta pública, usuário não-root onde possível, secrets fora do Git; healthchecks e restart policy. Um scheduler apenas.
 - [ ] M6.2 GitHub Actions para mvn verify com banco isolado e npm ci/test/build; deploy manual aprovado inicialmente; imagens versionadas; rollback de app compatível com migrations; backup antes de migração.
+  - A abertura automática de PRs segue o [fluxo de branches](../GITFLOW.md).
 - [ ] M6.3 Backup pg_dump diário criptografado fora da VPS, retenção inicial 7 diários/4 semanais, testar restore em banco separado. RPO 24h, RTO 4h como metas. Rotacionar logs e limitar disco.
 - [ ] M6.4 Medir RAM/CPU/disco e latência com carga sintética local (10 usuários simultâneos inicialmente), scheduler concorrente; alvo p95 API local <500ms sem chamadas externas, zero OOM. Ajustar heap/pool com evidência. Monitorar uptime, idade do último sync, falhas e backup.
 - [ ] M6.5 Cotar servidor gratuito elegível ou VPS 2 vCPU/4GB como referência, domínio, backup, impostos e renovação. Só contratar se total <= R$50/mês aprovado; caso contrário manter local ou reduzir escopo. Não usar serviços com cobrança variável sem limites/alertas.

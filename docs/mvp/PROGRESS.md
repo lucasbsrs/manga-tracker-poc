@@ -251,3 +251,7 @@ A interface inclui convite, login, feed, busca local e externa, biblioteca, deta
 - `mvn -B -ntp clean verify` passou com **43 testes**, zero falhas, erros ou ignorados, em 2 min 12 s, no banco `manga_tracker_m5_verify_retry`, porta 55441. A execução anterior esbarrou na remoção de `replacement.log` pelo teste de reinício no Windows. A reexecução limpa completou com sucesso.
 
 Custo adicional de R$ 0. Nenhuma migration nova. Em rollback, basta voltar ao build anterior do frontend. A operação de produção fica para M6. [Execução e testes](../../frontend/README.md)
+
+## Pull requests automáticos do Gitflow
+
+Adicionado workflow de abertura de PRs por push. O `actionlint` passou e oito cenários locais com API simulada verificaram os destinos, PR existente, ausência de commits novos para integrar, destino ausente e push fora das branches de trabalho. A execução remota depende da branch `develop` e da permissão do GitHub Actions para criar PRs. Os demais itens de CI e deploy da M6.2 seguem pendentes. [Fluxo e configuração](../GITFLOW.md)
