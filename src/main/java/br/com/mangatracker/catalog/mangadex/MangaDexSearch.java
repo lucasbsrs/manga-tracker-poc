@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Objects;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -163,7 +164,10 @@ class MangaDexSearch implements MangaSearch, MangaMetadataSource, ChapterFeed {
                 }
                 var manga = toManga(response.data);
                 var attributes = response.data.attributes;
-                return Optional.of(new Metadata(manga.title(), attributes.originalLanguage, attributes.status));
+                var alternateTitles = attributes.altTitles == null ? List.<String>of() : attributes.altTitles.stream()
+                        .filter(Objects::nonNull).flatMap(title -> title.values().stream())
+                        .filter(title -> title != null && !title.isBlank()).map(String::strip).distinct().toList();
+                return Optional.of(new Metadata(manga.title(), attributes.originalLanguage, attributes.status, alternateTitles));
             });
         } catch (RestClientException ex) {
             throw new Unavailable("MangaDex request failed", ex);
@@ -230,7 +234,8 @@ class MangaDexSearch implements MangaSearch, MangaMetadataSource, ChapterFeed {
     private record DetailResponse(String result, String response, MangaResponse data) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record Attributes(Map<String, String> title, String originalLanguage, String status) {}
+    private record Attributes(Map<String, String> title, String originalLanguage, String status,
+                              List<Map<String, String>> altTitles) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record FeedResponse(String result, String response, List<FeedItem> data,

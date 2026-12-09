@@ -2,6 +2,7 @@ package br.com.mangatracker.chapter.persistence;
 
 import br.com.mangatracker.chapter.ChapterFeed;
 import br.com.mangatracker.chapter.ChapterHistory;
+import br.com.mangatracker.chapter.ReleaseNotificationSink;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -20,9 +21,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 class PostgresChapterHistory implements ChapterHistory {
     private final JdbcClient jdbc;
+    private final ReleaseNotificationSink notifications;
 
-    PostgresChapterHistory(JdbcClient jdbc) {
+    PostgresChapterHistory(JdbcClient jdbc, ReleaseNotificationSink notifications) {
         this.jdbc = jdbc;
+        this.notifications = notifications;
     }
 
     @Override
@@ -32,6 +35,20 @@ class PostgresChapterHistory implements ChapterHistory {
                 WHERE manga_id = :manga AND query_type = 'HISTORY' AND history_status IS NOT NULL
                 """).param("manga", mangaId).query(String.class).optional()
                 .map(Status::valueOf).orElse(Status.NOT_STARTED);
+    }
+
+    @Override
+    public Coverage coverage(long mangaId) {
+        var groups = jdbc.sql("""
+                SELECT p.translated_language, count(DISTINCT c.id) AS chapters, count(*) AS publications
+                FROM chapter c JOIN chapter_publication p ON p.chapter_id = c.id
+                WHERE c.manga_id = :manga
+                GROUP BY GROUPING SETS ((), (p.translated_language))
+                ORDER BY p.translated_language NULLS FIRST
+                """).param("manga", mangaId).query((row, index) -> new LanguageCoverage(
+                        row.getString(1), row.getLong(2), row.getLong(3))).list();
+        var total = groups.getFirst();
+        return new Coverage(total.knownChapters(), total.publications(), null, groups.subList(1, groups.size()));
     }
 
     @Override
@@ -74,6 +91,7 @@ class PostgresChapterHistory implements ChapterHistory {
                 inserted++;
                 if (delay != null) {
                     delays.add(delay);
+                    notifications.recordRelease(mangaId, chapterId, publication.language(), publication.publishAt(), seenAt);
                 } else if (trackingStartedAt != null && (publication.publishAt() == null
                         || publication.publishAt().isAfter(seenAt))) {
                     invalidDelays++;

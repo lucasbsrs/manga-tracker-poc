@@ -22,26 +22,28 @@ Aceite: baseline reproduzível, riscos documentados, decisão de fonte; M0.3 pod
 Aceite: testes de falha, replay, concorrência, restart, rate limit e cobertura parcial; nenhum checkpoint perdido; ciclo cabe no orçamento de requisições documentado.
 
 ## M2 — Identidade e segurança (P0; depende M0.1)
-- [ ] M2.1 Spring Security, sessão HTTP com cookie Secure/HttpOnly/SameSite, CSRF para mutações, mesma origem em produção; senhas com BCrypt ou Argon2, nunca em logs. Beta por convite de uso único, expirável, armazenado como hash; login/logout e GET /api/me.
-- [ ] M2.2 Roles USER/ADMIN; autorização por proprietário em toda consulta/mutação; limitar login e busca; respostas genéricas para credenciais inválidas. Não expor Actuator ou endpoints de sync/import administrativos.
-- [ ] M2.3 Perfil, preferências de idioma, exportação e exclusão de conta; aviso de privacidade, retenção e contato LGPD. Recuperação de conta no beta por procedimento administrativo seguro, sem envio de senha; antes de cadastro público implementar recuperação verificada.
+- [x] M2.1 Spring Security, sessão HTTP com cookie Secure/HttpOnly/SameSite, CSRF para mutações, mesma origem em produção; senhas com BCrypt ou Argon2, nunca em logs. Beta por convite de uso único, expirável, armazenado como hash; login/logout e GET /api/me.
+- [x] M2.2 Roles USER/ADMIN; autorização por proprietário em toda consulta/mutação; limitar login e busca; respostas genéricas para credenciais inválidas. Não expor Actuator ou endpoints de sync/import administrativos.
+- [x] M2.3 Perfil, preferências de idioma, exportação e exclusão de conta; aviso de privacidade, retenção e contato LGPD. Recuperação de conta no beta por procedimento administrativo seguro, sem envio de senha; antes de cadastro público implementar recuperação verificada.
 Aceite: testes 401/403, CSRF, isolamento A/B, sessão invalidada no logout, convite expirado, exclusão/exportação.
 
 ## M3 — Catálogo e biblioteca (P0; depende M1/M2)
-- [ ] M3.1 Busca local paginada com títulos alternativos; busca externa explícita quando necessário, cache Caffeine limitado e TTL; não importar resultados automaticamente.
-- [ ] M3.2 Ao seguir resultado externo, reutilizar cadastro idempotente existente; enfileirar histórico em job PostgreSQL, retornar 202 quando pendente; expor estado e retry controlado. Não bloquear request durante histórico longo.
-- [ ] M3.3 Biblioteca por usuário com READING, PLANNED, COMPLETED, PAUSED, DROPPED; seguir, alterar status, deixar de seguir; UNIQUE(user_id,manga_id).
-- [ ] M3.4 Detalhes da obra com fonte, idioma, estado histórico e cobertura; capas somente quando autorizadas, fallback visual.
+- [x] M3.1 Busca local paginada com títulos alternativos; busca externa explícita quando necessário, cache Caffeine limitado e TTL; não importar resultados automaticamente.
+- [x] M3.2 Ao seguir resultado externo, reutilizar cadastro idempotente existente; enfileirar histórico em job PostgreSQL, retornar 202 quando pendente; expor estado e retry controlado. Não bloquear request durante histórico longo.
+- [x] M3.3 Biblioteca por usuário com READING, PLANNED, COMPLETED, PAUSED, DROPPED; seguir, alterar status, deixar de seguir; UNIQUE(user_id,manga_id).
+- [x] M3.4 Detalhes da obra com fonte, idioma, estado histórico e cobertura; capas somente quando autorizadas, fallback visual.
 Aceite: dois usuários seguem mesma obra sem duplicar catálogo/job; falha externa não quebra biblioteca existente; paginação e autorização testadas.
 
 ## M4 — Progresso e feed (P0; depende M3)
-- [ ] M4.1 Marcar/desmarcar capítulo por ID interno, idempotente; validar que pertence à obra e biblioteca do usuário; operação em lote limitada.
-- [ ] M4.2 Calcular pendentes a partir de capítulos visíveis com publicação no idioma escolhido e ausência de leitura; não criar registros de não lidos. Distinguir progresso conhecido de total oficial desconhecido.
-- [ ] M4.3 Feed dos mangás seguidos, ordenado por data de publicação e ID estável, paginação, filtros por idioma; deduplicar capítulo/idioma conforme regra documentada; não tratar carga histórica como lançamento novo.
-- [ ] M4.4 Notificações internas simples, opcional após feed; chave única por usuário/capítulo/idioma/tipo; persistir evento junto à transação se necessário. Web Push adiado.
+- [x] M4.1 Marcar/desmarcar capítulo por ID interno, idempotente; validar que pertence à obra e biblioteca do usuário; operação em lote limitada.
+- [x] M4.2 Calcular pendentes a partir de capítulos visíveis com publicação no idioma escolhido e ausência de leitura; não criar registros de não lidos. Distinguir progresso conhecido de total oficial desconhecido.
+- [x] M4.3 Feed dos mangás seguidos, ordenado por data de publicação e ID estável, paginação, filtros por idioma; deduplicar capítulo/idioma conforme regra documentada; não tratar carga histórica como lançamento novo.
+- [x] M4.4 Notificações internas simples, opcional após feed; chave única por usuário/capítulo/idioma/tipo; persistir evento junto à transação se necessário. Web Push adiado.
 Aceite: marcar/desmarcar, isolamento entre contas, capítulos fracionários e extras, tradução posterior, correção de número, histórico sem alertas falsos.
 
 ## M5 — Angular (P0; depende contratos M2–M4)
+Os contratos de M2–M4 foram implementados e validados no backend. M5.1 é a próxima tarefa de implementação e aguarda aprovação.
+
 - [ ] M5.1 Criar frontend/ sem mover backend existente; Angular estável compatível com Node LTS, lockfile; proxy dev /api para localhost; build estático servido pelo Caddy na mesma origem da API.
 - [ ] M5.2 Login, convite, navegação, dashboard/feed, busca, detalhes, biblioteca, perfil. Estados loading/empty/error/partial; layout mobile-first, teclado, contraste e labels acessíveis.
 - [ ] M5.3 Ações de progresso, filtros, paginação, proteção de rotas apenas como UX (backend autoriza); sem tokens em localStorage.
@@ -66,3 +68,5 @@ Web Push, importação MAL/AniList, calendário, segundo provider se lacuna demo
 
 ## Definition of Done por tarefa
 Código e migrations revisados; testes executados com evidência; contratos/README atualizados; sem segredos; sem gasto novo; riscos e rollback documentados; PROGRESS.md atualizado. Não marcar concluído se teste não rodou. Não avançar fase sem aprovação. Não fazer push ou contratar serviço sem autorização.
+
+Para entregas com comportamento visível ao usuário, solicite uma rodada de aceite ao agente [manga_tracker_cliente](../../.codex/agents/manga_tracker_cliente.toml) após a implementação. Exemplo de pedido no Codex: “Use o subagente `manga_tracker_cliente` para validar os critérios de aceite de M2.1 em uma instância local isolada e reportar as evidências.” O agente usa o contrato documentado e as interfaces públicas. A suíte Maven continua responsável pela regressão automatizada. O agente atua sob demanda e não requer serviço ou dependência adicional no Manga Tracker. A primeira rodada de aceite fica pendente até que o agente seja carregado no Codex e tenha uma instância de teste disponível.

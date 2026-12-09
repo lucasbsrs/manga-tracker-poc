@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "tracker.sync.initial-delay=PT1H")
+@org.springframework.test.context.ActiveProfiles("poc-verification")
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class SynchronizationBudgetTest {
     private static final String SCHEMA = "budget_test_" + UUID.randomUUID().toString().replace("-", "");

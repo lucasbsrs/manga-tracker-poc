@@ -90,6 +90,7 @@ class SynchronizationRestartTest {
         return new ProcessBuilder(java, "-cp", System.getProperty("surefire.test.class.path"),
                 MangaTrackerApplication.class.getName(),
                 "--server.port=" + port, "--tracker.sync.initial-delay=" + delay,
+                "--spring.profiles.active=poc-verification",
                 "--spring.datasource.url=jdbc:postgresql://127.0.0.1:" + dbPort + "/" + database + "?currentSchema=" + schema,
                 "--spring.flyway.schemas=" + schema, "--mangadex.base-url=" + upstream.baseUrl(),
                 "--mangadex.read-timeout=40s")

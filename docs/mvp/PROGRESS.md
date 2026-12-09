@@ -166,3 +166,75 @@ O lote saudável observado coube no intervalo de inspeção de um minuto. A cota
 **Decisão:** manter o polling por obra. A comparação dos feeds agregados é documental, sem chamadas globais reais, alterações de listas externas ou evidência de cobertura que justifique migração. A coleta M0.3 continua com seu próprio JAR e banco. Custo recorrente adicional de **R$ 0/mês**.
 
 `mvn -B -ntp clean verify` no banco limpo `manga_tracker_m16_final` encerrou com **35 testes aprovados**, zero falhas, erros ou ignorados, em 1 min 47 s. A suíte inclui teto de paginação incremental sem avanço de marco, retentativas, retomada após perda do processo, exclusão por obra, deduplicação e resposta a limites do provedor. Os pontos de medição foram adicionados sem migration nesta tarefa. O lote autorizado deste ciclo termina na M1.6.
+
+## M5 · Verificação de pré-requisitos
+
+No HEAD `e3e3132`, M2–M4 seguem pendentes. A API contém catálogo, busca no provedor, histórico e sincronização da POC. A inspeção dos controllers e do Maven confirmou a ausência de sessão e convite, biblioteca por usuário, marcação de leitura e feed pessoal. As rotas em `ARCHITECTURE.md` ainda são propostas.
+
+M5.1 aguarda uma decisão para antecipar a infraestrutura Angular e Caddy como etapa independente, ou a entrega dos contratos previstos. M5.2–M5.4 precisam desses contratos para validar o fluxo integrado. A inspeção também encontrou acesso negado ao Docker Desktop no sandbox. Nenhuma tarefa M5 foi implementada ou marcada como concluída e `mvn -B -ntp clean verify` não foi executado neste ciclo. O JAR e o banco da coleta M0.3 foram preservados. Custo adicional de R$ 0.
+
+## M2.1 · Identidade e sessão
+
+**Concluída.** V6 cria contas e convites. A API usa sessão protegida por CSRF, cookie Secure/HttpOnly/SameSite=Lax, BCrypt e convites expiráveis de uso único armazenados como SHA-256. Login gira o ID de sessão e o logout o invalida. O primeiro administrador é provisionado pelo operador com um convite com prazo curto. O perfil de verificação legado existe apenas no classpath de testes.
+
+`mvn -B -ntp clean verify` em banco PostgreSQL isolado `manga_tracker_m21_retry`, porta 55439, passou com **36 testes**, zero falhas, erros ou ignorados, em 1 min 57 s. A primeira rodada expôs conflito entre filtros de teste e um despacho HTTP que mascarava `403` como `401`. Os dois pontos foram corrigidos e a suíte confirmou expiração, reutilização recusada, hash da senha, flags do cookie, CSRF e invalidação de sessão. Custo adicional de R$ 0. Em rollback, preservar V6 e manter o acesso externo fechado, pois o JAR antigo não aplica autenticação.
+
+## M2.2 · Autorização e limites
+
+**Concluída.** A sessão carrega o ID interno da conta e seu papel é revalidado. Operações administrativas e Actuator exigem `ADMIN`. Login inválido responde genericamente e login e busca têm limites em memória com Caffeine, sem custos adicionais.
+
+`mvn -B -ntp clean verify` em `manga_tracker_m22`, porta 55439, passou com **36 testes**, zero falhas, erros ou ignorados, em 1 min 47 s. O teste HTTP cobre `401`, `403` de rotas administrativas e limites `429` de login e busca. Para rollback, preserve o banco e restrinja o acesso a rotas cuja proteção muda no JAR anterior.
+
+## M2.3 · Dados pessoais e recuperação
+
+**Concluída.** V7 adiciona perfil, idiomas e recuperação por token. A conta exporta seus dados, pode excluir o próprio cadastro com confirmação da senha e recebe aviso de privacidade com contato configurável. Recuperação administrativa usa token de uso único e revoga sessões anteriores. O operador deve configurar o contato real e a retenção de backups antes da publicação.
+
+`mvn -B -ntp clean verify` em `manga_tracker_m23_retry`, porta 55439, passou com **37 testes**, zero falhas, erros ou ignorados, em 2 min. A primeira execução encontrou retorno incorreto na reutilização do token e esgotamento de conexões no teste multiprocesso. A correção preserva `400` e limita o cache de contextos Spring apenas no teste. A repetição confirmou isolamento A/B, exportação, recuperação, invalidação de sessões e exclusão. Custo adicional de R$ 0. Preserve V7 em rollback e suspenda a recuperação enquanto usar binário que não revoga sessões por versão da credencial.
+
+## M3.1 · Busca do catálogo
+
+**Concluída.** Busca local paginada inclui nomes alternativos dos novos cadastros (V8). A busca remota é explícita, usa cache limitado a 512 entradas por cinco minutos e não cadastra resultados. Obras antigas preservam títulos e IDs.
+
+`mvn -B -ntp clean verify` em `manga_tracker_m31`, porta 55439, passou com **38 testes**, zero falhas, erros ou ignorados, em 1 min 38 s. O teste HTTP com WireMock verificou cache, ausência de registro automático, título alternativo e paginação. Custo adicional de R$ 0. Em rollback, mantenha a coluna aditiva de V8.
+
+## M3.2 · Importação histórica durável
+
+**Concluída.** Seguir uma referência externa reutiliza o catálogo e cria uma entrada de biblioteca e um job compartilhado por obra (V9). O histórico roda fora da requisição. A API devolve `202` enquanto há trabalho e expõe status e retry para o titular da entrada. Os locks da M1 evitam execução concorrente do worker e a importação continua idempotente.
+
+`mvn -B -ntp clean verify` em `manga_tracker_m32`, porta 55439, passou com **39 testes**, zero falhas, erros ou ignorados, em 2 min 5 s. O teste HTTP confirmou duas contas, uma obra, um job, ausência de consulta de feed durante o POST, retry controlado e recuperação de falha simulada. Custo adicional de R$ 0. Em rollback preserve V9 e considere que pedidos pendentes aguardam o worker novo.
+
+## M3.3 · Biblioteca por conta
+
+**Concluída.** Biblioteca paginada com cinco estados e operações limitadas à conta autenticada. V10 sincroniza seguimento com rastreamento global. O último unfollow desativa o tracking, preserva catálogo e histórico e permite reativação ao seguir novamente. A exportação inclui as entradas da conta.
+
+`mvn -B -ntp clean verify` em `manga_tracker_m33`, porta 55439, passou com **39 testes**, zero falhas, erros ou ignorados, em 2 min 5 s. Os testes verificaram filtro, paginação, estados independentes, `404` em mutação cruzada, desativação, reativação e reuso do histórico. Custo adicional de R$ 0. Preserve V10 em rollback da aplicação.
+
+## M3.4 · Detalhes e cobertura
+
+**Concluída.** Detalhes expõem fonte, idioma original, situação do histórico e contagens locais por idioma. Total oficial desconhecido permanece nulo. O contrato indica capa substituta e URL nula enquanto faltar autorização para imagens.
+
+`mvn -B -ntp clean verify` em `manga_tracker_m34`, porta 55439, passou com **39 testes**, zero falhas, erros ou ignorados, em 1 min 59 s. O teste de integração conferiu três capítulos e cinco publicações, distinção por idioma, metadados e fallback. Sem migration ou custo adicional nesta tarefa.
+
+## M4.1 · Progresso de leitura
+
+**Concluída.** V11 guarda apenas marcas de leitura por conta e capítulo interno. Marcações individuais e lotes de até 100 IDs são idempotentes. Os lotes são validados por inteiro sob o vínculo da biblioteca antes de gravar.
+
+`mvn -B -ntp clean verify` em `manga_tracker_m41`, porta 55439, passou com **40 testes**, zero falhas, erros ou ignorados, em 2 min 5 s. A integração verificou isolamento A/B, lote inválido sem gravações parciais, capítulo fracionário, extra, exportação e repetição de marcar ou desmarcar. Custo adicional de R$ 0. Preserve V11 no rollback.
+
+## M4.2 · Pendentes por idioma
+
+**Concluída.** A API calcula capítulos conhecidos, lidos e pendentes por idioma, com uma página consistente de pendentes. O total oficial permanece nulo. Traduções posteriores do mesmo capítulo respeitam sua marca. Uma correção que move a publicação conserva a leitura no ID antigo.
+
+`mvn -B -ntp clean verify` em `manga_tracker_m42`, porta 55439, passou com **41 testes**, zero falhas, erros ou ignorados, em 1 min 50 s. Foram validados extras, capítulo fracionário, idioma padrão, tradução posterior, correção e vínculo de primeira leitura. Não houve migration nem custo adicional.
+
+## M4.3 · Feed pessoal
+
+**Concluída.** O feed usa os idiomas preferidos ou um filtro explícito, exibe lançamentos observados durante o seguimento e escolhe a publicação elegível mais antiga por capítulo e idioma. V12 indexa as publicações elegíveis.
+
+`mvn -B -ntp clean verify` em `manga_tracker_m43`, porta 55439, passou com **42 testes**, zero falhas, erros ou ignorados, em 1 min 56 s. A integração verificou ordenação, paginação, filtros, leitura, deduplicação e exclusão de histórico, publicações anteriores ao seguimento e obras de outra conta. Custo adicional de R$ 0.
+
+## M4.4 · Notificações internas
+
+**Concluída.** V13 grava a notificação na mesma transação que insere a publicação elegível. O usuário recebe um alerta por capítulo, idioma e tipo de evento, conforme o seguimento e suas preferências. A caixa de notificações é paginada, permite filtrar por não lidas e integra a exportação de dados da conta. A carga histórica não gera alertas. Web Push permanece adiado.
+
+`mvn -B -ntp clean verify` em `manga_tracker_m44`, porta 55439, passou com **43 testes**, zero falhas, erros ou ignorados, em 2 min 8 s. A integração verificou rollback de publicação e notificação, carga histórica, reprocessamento, deduplicação de versões, nova tradução, preferências, isolamento entre contas, leitura idempotente e exportação. Custo adicional de R$ 0. Preserve V13 em rollback da aplicação. M2–M4 validados. M5 aguarda aprovação.

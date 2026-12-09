@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class ChapterImportLock {
+    public static final long SCHEDULER_KEY = 0;
     private static final String KEY = "hashtextextended(current_schema() || ':manga-tracker:' || CAST(? AS text), 0)";
     private final Map<Long, Reservation> active = new ConcurrentHashMap<>();
     private final DataSourceProperties database;

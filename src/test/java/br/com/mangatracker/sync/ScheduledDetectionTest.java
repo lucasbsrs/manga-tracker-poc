@@ -34,6 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         "tracker.sync.poll-interval=PT2S", "tracker.sync.initial-delay=PT4S"
 })
 @DirtiesContext
+@org.springframework.test.context.ActiveProfiles("poc-verification")
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class ScheduledDetectionTest {
     private static final String SCHEMA = "detection_test_" + UUID.randomUUID().toString().replace("-", "");

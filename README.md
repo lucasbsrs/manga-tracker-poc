@@ -25,6 +25,8 @@ Consulte `http://127.0.0.1:8080/actuator/health` para verificar a inicializaçã
 
 ## Buscar no MangaDex
 
+As rotas da API do MVP usam sessão. Peça o token em `GET /api/auth/csrf` e preserve o cookie retornado. Envie o token no cabeçalho com o nome informado na resposta, inclusive para login e aceitação de convite. Após login, solicite um token novo. A sessão usa cookie seguro e requer HTTPS no navegador do beta. As rotas de identidade e o provisionamento inicial estão descritos na [arquitetura do MVP](docs/mvp/ARCHITECTURE.md).
+
 ```shell
 curl "http://127.0.0.1:8080/api/providers/mangadex/manga?title=Blue%20Lock&limit=5&offset=0"
 ```

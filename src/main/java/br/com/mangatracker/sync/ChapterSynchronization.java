@@ -51,7 +51,7 @@ public class ChapterSynchronization {
     private static final int PAGE_SIZE = 100;
     private static final int RESULT_LIMIT = 10_000;
     private static final int MAX_ATTEMPTS = 3;
-    private static final long SCHEDULER_LOCK = 0;
+    private static final long SCHEDULER_LOCK = ChapterImportLock.SCHEDULER_KEY;
 
     private final SyncStore store;
     private final ChapterImportLock lock;

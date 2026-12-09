@@ -21,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"tracker.sync.batch-size=2", "tracker.sync.interval=PT30M"})
+@org.springframework.test.context.ActiveProfiles("poc-verification")
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class TrackingScheduleTest {
     private static final String SCHEMA = "tracking_test_" + UUID.randomUUID().toString().replace("-", "");

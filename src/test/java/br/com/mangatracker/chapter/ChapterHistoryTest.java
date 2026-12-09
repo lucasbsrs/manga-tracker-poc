@@ -25,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "debug=false")
+@org.springframework.test.context.ActiveProfiles("poc-verification")
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class ChapterHistoryTest {
     @RegisterExtension
@@ -77,6 +78,14 @@ class ChapterHistoryTest {
         assertThat(firstImport.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(firstImport.getBody().get("status").asText()).isEqualTo("PARTIAL");
         assertThat(firstImport.getBody().get("processedEntries").asInt()).isEqualTo(6);
+        var details = http.getForObject("/api/mangas/" + manga, JsonNode.class);
+        assertThat(details.at("/coverage/knownChapters").asLong()).isEqualTo(3);
+        assertThat(details.at("/coverage/publications").asLong()).isEqualTo(5);
+        assertThat(details.at("/coverage/officialTotal").isNull()).isTrue();
+        assertThat(details.at("/coverage/languages/1/language").asText()).isEqualTo("pt-br");
+        assertThat(details.at("/coverage/languages/1/knownChapters").asLong()).isEqualTo(1);
+        assertThat(details.at("/cover/kind").asText()).isEqualTo("placeholder");
+        assertThat(details.at("/cover/url").isNull()).isTrue();
         JsonNode firstPage = http.getForObject(base, JsonNode.class);
         var chapters = firstPage.get("data");
         assertThat(chapters).hasSize(3);
