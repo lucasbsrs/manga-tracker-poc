@@ -25,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "debug=false")
+@org.springframework.test.context.ActiveProfiles("poc-verification")
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class ChapterHistoryTest {
     @RegisterExtension
@@ -75,8 +76,16 @@ class ChapterHistoryTest {
                 .get("chapterHistoryStatus").asText()).isEqualTo("NOT_STARTED");
         var firstImport = http.postForEntity(base + "/import", null, JsonNode.class);
         assertThat(firstImport.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(firstImport.getBody().get("status").asText()).isEqualTo("COMPLETED");
+        assertThat(firstImport.getBody().get("status").asText()).isEqualTo("PARTIAL");
         assertThat(firstImport.getBody().get("processedEntries").asInt()).isEqualTo(6);
+        var details = http.getForObject("/api/mangas/" + manga, JsonNode.class);
+        assertThat(details.at("/coverage/knownChapters").asLong()).isEqualTo(3);
+        assertThat(details.at("/coverage/publications").asLong()).isEqualTo(5);
+        assertThat(details.at("/coverage/officialTotal").isNull()).isTrue();
+        assertThat(details.at("/coverage/languages/1/language").asText()).isEqualTo("pt-br");
+        assertThat(details.at("/coverage/languages/1/knownChapters").asLong()).isEqualTo(1);
+        assertThat(details.at("/cover/kind").asText()).isEqualTo("placeholder");
+        assertThat(details.at("/cover/url").isNull()).isTrue();
         JsonNode firstPage = http.getForObject(base, JsonNode.class);
         var chapters = firstPage.get("data");
         assertThat(chapters).hasSize(3);
@@ -104,6 +113,33 @@ class ChapterHistoryTest {
                 SELECT count(*) FROM chapter_publication p JOIN chapter c ON c.id = p.chapter_id
                 WHERE c.manga_id = :manga
                 """).param("manga", manga).query(Long.class).single()).isEqualTo(5L);
+    }
+
+    @Test
+    void keepsAnOrphanedChapterIdWhenMetadataMovesItsPublication() {
+        String externalId = UUID.randomUUID().toString();
+        long manga = registerManga(externalId);
+        String base = "/api/mangas/" + manga + "/chapters";
+        String initial = publication("null", "\"1\"", "en");
+        stubPage(externalId, 0, 1, initial);
+        assertThat(http.postForEntity(base + "/import", null, JsonNode.class).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        var before = http.getForObject(base, JsonNode.class).at("/data/0");
+        long oldId = before.path("id").asLong();
+
+        stubPage(externalId, 0, 1, initial.replace("\"chapter\":\"1\"", "\"chapter\":\"2\"")
+                .replace("\"updatedAt\":\"2025-01-01", "\"updatedAt\":\"2025-01-02"));
+        assertThat(http.postForEntity(base + "/import", null, JsonNode.class).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        var after = http.getForObject(base, JsonNode.class).at("/data/0");
+        assertThat(after.path("number").asText()).isEqualTo("2");
+        assertThat(after.path("id").asLong()).isNotEqualTo(oldId);
+        assertThat(after.at("/publications/0/id")).isEqualTo(before.at("/publications/0/id"));
+        assertThat(after.at("/publications/0/firstSeenAt")).isEqualTo(before.at("/publications/0/firstSeenAt"));
+        assertThat(http.getForEntity(base + "/" + oldId, JsonNode.class).getStatusCode())
+                .isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(jdbc.sql("SELECT id FROM chapter WHERE id = :id")
+                .param("id", oldId).query(Long.class).single()).isEqualTo(oldId);
     }
 
     @Test

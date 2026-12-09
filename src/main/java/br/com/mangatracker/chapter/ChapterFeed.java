@@ -25,15 +25,40 @@ public interface ChapterFeed {
         }
     }
 
-    class RateLimited extends Unavailable {
-        public RateLimited() {
-            super("Provider responded with HTTP 429");
+    abstract class ProviderCooldown extends Unavailable {
+        private final Instant retryAt;
+
+        protected ProviderCooldown(String message, Instant retryAt) {
+            super(message);
+            this.retryAt = retryAt;
+        }
+
+        public Instant retryAt() {
+            return retryAt;
         }
     }
 
-    class RateLimitPaused extends Unavailable {
-        public RateLimitPaused() {
-            super("Provider requests are suspended by the rate limit");
+    class RateLimited extends ProviderCooldown {
+        public RateLimited(Instant retryAt) {
+            super("Provider responded with HTTP 429", retryAt);
+        }
+    }
+
+    class RateLimitPaused extends ProviderCooldown {
+        public RateLimitPaused(Instant retryAt) {
+            super("Provider requests are suspended by the rate limit", retryAt);
+        }
+    }
+
+    class ServiceCooldown extends ProviderCooldown {
+        public ServiceCooldown(Instant retryAt) {
+            super("Provider requested a pause with HTTP 503", retryAt);
+        }
+    }
+
+    class ProviderBlocked extends Unavailable {
+        public ProviderBlocked(String message) {
+            super(message);
         }
     }
 

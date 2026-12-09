@@ -2,7 +2,6 @@ package br.com.mangatracker.chapter;
 
 import br.com.mangatracker.catalog.ImportManga.NotFound;
 import br.com.mangatracker.catalog.MangaCatalog;
-import br.com.mangatracker.catalog.MangaSearch.Unavailable;
 import br.com.mangatracker.chapter.ChapterHistory.Status;
 import java.time.Instant;
 import java.util.List;
@@ -54,15 +53,14 @@ public class ImportChapterHistory {
     private Result importPages(long mangaId, ChapterFeed feed, String externalId, Instant cutoff) {
         int offset = 0;
         Status status = Status.RUNNING;
+        var coverage = new FeedCoverage(ChapterFeed.Publication::publishAt);
         while (status == Status.RUNNING) {
             int limit = Math.min(PAGE_SIZE, MAX_RESULTS - offset);
             var page = feed.fetchChapters(externalId, limit, offset);
             int nextOffset = offset + page.publications().size();
-            if (page.publications().isEmpty() && offset < page.total()) {
-                throw new Unavailable("Chapter feed ended before its reported total");
-            }
-            if (nextOffset >= page.total()) {
-                status = Status.COMPLETED;
+            coverage.observe(page, offset);
+            if (nextOffset >= page.total() || page.publications().isEmpty()) {
+                status = coverage.stable() ? Status.COMPLETED : Status.PARTIAL;
             } else if (nextOffset >= MAX_RESULTS) {
                 status = Status.PARTIAL;
             }

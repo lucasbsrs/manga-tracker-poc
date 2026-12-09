@@ -1,0 +1,67 @@
+name: Pull requests do Gitflow
+
+on:
+  push:
+    branches:
+      - 'feature/**'
+      - 'bugfix/**'
+      - 'release/**'
+      - 'hotfix/**'
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: gitflow-pr-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  open-pull-requests:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Abrir PRs pendentes da branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRODUCTION_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          branch="$GITHUB_REF_NAME"
+          case "$branch" in
+            feature/*|bugfix/*) bases=(develop) ;;
+            release/*|hotfix/*) bases=("$PRODUCTION_BRANCH" develop) ;;
+            *) exit 0 ;;
+          esac
+
+          owner="${GITHUB_REPOSITORY%%/*}"
+          endpoint="repos/$GITHUB_REPOSITORY"
+          for base in "${bases[@]}"; do
+            if ! gh api "$endpoint/git/ref/heads/$base" --silent; then
+              echo "::error::Não foi possível acessar a branch de destino $base. Confira se ela existe."
+              exit 1
+            fi
+          done
+
+          encoded_branch="$(jq -rn --arg branch "$branch" '$branch | split("/") | map(@uri) | join("/")')"
+          head="$(gh api "$endpoint/git/ref/heads/$encoded_branch" --jq '.object.sha')"
+          for base in "${bases[@]}"; do
+            existing="$(gh api --method GET "$endpoint/pulls" \
+              -f state=open -f head="$owner:$branch" -f base="$base" --jq '.[0].html_url // empty')"
+            if [[ -n "$existing" ]]; then
+              printf 'PR já aberto para %s: %s\n' "$base" "$existing"
+              continue
+            fi
+
+            ahead="$(gh api "$endpoint/compare/$base...$head" --jq '.ahead_by')"
+            if [[ "$ahead" == 0 ]]; then
+              printf '%s já contém os commits de %s.\n' "$base" "$branch"
+              continue
+            fi
+
+            gh api "$endpoint/pulls" -f head="$branch" -f base="$base" \
+              -f title="$branch → $base" \
+              -f body="Aberto automaticamente pelo Gitflow após um push em $branch." \
+              --jq '.html_url'
+          done

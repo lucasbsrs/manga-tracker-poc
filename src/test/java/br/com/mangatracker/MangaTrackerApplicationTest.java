@@ -10,6 +10,7 @@ import org.springframework.test.context.TestConstructor;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@org.springframework.test.context.ActiveProfiles("poc-verification")
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class MangaTrackerApplicationTest {
 

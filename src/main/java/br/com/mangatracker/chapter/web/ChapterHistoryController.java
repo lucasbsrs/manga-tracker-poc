@@ -2,6 +2,7 @@ package br.com.mangatracker.chapter.web;
 
 import br.com.mangatracker.catalog.ImportManga.NotFound;
 import br.com.mangatracker.catalog.MangaSearch.Unavailable;
+import br.com.mangatracker.catalog.web.ProviderHttpFailure;
 import br.com.mangatracker.chapter.ChapterHistory.Chapter;
 import br.com.mangatracker.chapter.ImportChapterHistory;
 import java.util.List;
@@ -34,7 +35,7 @@ class ChapterHistoryController {
         } catch (ImportChapterHistory.AlreadyRunning ex) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Chapter import already running", ex);
         } catch (Unavailable ex) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Chapter provider unavailable", ex);
+            throw ProviderHttpFailure.response(ex, "Chapter provider unavailable");
         }
     }
 

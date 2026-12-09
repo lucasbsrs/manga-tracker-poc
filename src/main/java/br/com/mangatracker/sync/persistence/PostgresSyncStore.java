@@ -19,10 +19,12 @@ import org.springframework.transaction.annotation.Transactional;
 class PostgresSyncStore implements SyncStore {
     private final JdbcClient jdbc;
     private final ChapterHistory chapters;
+    private final TrackingPolicy policy;
 
-    PostgresSyncStore(JdbcClient jdbc, ChapterHistory chapters) {
+    PostgresSyncStore(JdbcClient jdbc, ChapterHistory chapters, TrackingPolicy policy) {
         this.jdbc = jdbc;
         this.chapters = chapters;
+        this.policy = policy;
     }
 
     private static final String TARGETS = """
@@ -40,13 +42,99 @@ class PostgresSyncStore implements SyncStore {
                 row.getObject("last_full_scan_at", OffsetDateTime.class).toInstant());
 
     @Override
-    public List<Target> targets() {
-        return jdbc.sql(TARGETS + " ORDER BY m.id").query(TARGET_MAPPER).list();
+    public List<Target> dueTargets(Instant now) {
+        return jdbc.sql("""
+                WITH open_jobs AS (
+                    SELECT manga_id AS id, requested_at AS due_at, 0 AS priority
+                    FROM sync_run WHERE status IN ('PENDING', 'RUNNING') AND sync_type = 'INCREMENTAL'
+                    ORDER BY requested_at, manga_id LIMIT :limit
+                ), due AS (
+                    SELECT m.id, COALESCE(m.next_sync_at, m.tracking_started_at) AS due_at, 1 AS priority
+                    FROM manga m
+                    WHERE m.tracking_enabled AND m.tracking_cadence <> 'ON_DEMAND'
+                      AND COALESCE(m.next_sync_at, m.tracking_started_at) <= :now
+                      AND NOT EXISTS (SELECT 1 FROM sync_run r WHERE r.manga_id = m.id
+                                      AND r.status IN ('PENDING', 'RUNNING') AND r.sync_type = 'INCREMENTAL')
+                    ORDER BY due_at, m.id LIMIT :limit
+                ), selected AS (
+                    SELECT * FROM open_jobs UNION ALL SELECT * FROM due
+                    ORDER BY priority, due_at, id LIMIT :limit
+                )
+                """ + TARGETS + " JOIN selected s ON s.id = m.id ORDER BY s.priority, s.due_at, s.id")
+                .param("limit", policy.batchSize()).param("now", utc(now)).query(TARGET_MAPPER).list();
     }
 
     @Override
     public Optional<Target> target(long mangaId) {
         return jdbc.sql(TARGETS + " WHERE m.id = :id").param("id", mangaId).query(TARGET_MAPPER).optional();
+    }
+
+    private static final String TRACKING_FIELDS = """
+            tracking_enabled, tracking_cadence,
+            CASE WHEN tracking_enabled AND tracking_cadence <> 'ON_DEMAND'
+                 THEN COALESCE(next_sync_at, tracking_started_at) END AS due_at
+            """;
+    private static final RowMapper<Tracking> TRACKING_MAPPER = (row, index) -> {
+        var due = row.getObject("due_at", OffsetDateTime.class);
+        return new Tracking(row.getBoolean("tracking_enabled"), Cadence.valueOf(row.getString("tracking_cadence")),
+                due == null ? null : due.toInstant());
+    };
+
+    @Override
+    public Optional<Tracking> tracking(long mangaId) {
+        return jdbc.sql("SELECT " + TRACKING_FIELDS + " FROM manga WHERE id = :id")
+                .param("id", mangaId).query(TRACKING_MAPPER).optional();
+    }
+
+    @Override
+    public Optional<Tracking> configureTracking(long mangaId, boolean enabled, Cadence cadence, Instant now) {
+        return jdbc.sql("""
+                UPDATE manga SET tracking_enabled = :enabled, tracking_cadence = :cadence,
+                    next_sync_at = CASE
+                        WHEN NOT :enabled OR :cadence = 'ON_DEMAND' THEN NULL
+                        WHEN NOT tracking_enabled OR tracking_cadence <> :cadence THEN :now
+                        ELSE next_sync_at END
+                WHERE id = :id RETURNING
+                """ + TRACKING_FIELDS).param("id", mangaId).param("enabled", enabled)
+                .param("cadence", cadence.name()).param("now", utc(now)).query(TRACKING_MAPPER).optional();
+    }
+
+    @Override
+    public QueueSnapshot queueSnapshot(Instant now) {
+        return jdbc.sql("""
+                WITH ready AS (
+                    SELECT requested_at AS due_at FROM sync_run
+                    WHERE status IN ('PENDING', 'RUNNING') AND sync_type = 'INCREMENTAL'
+                    UNION ALL
+                    SELECT COALESCE(m.next_sync_at, m.tracking_started_at)
+                    FROM manga m
+                    WHERE m.tracking_enabled AND m.tracking_cadence <> 'ON_DEMAND'
+                      AND NOT EXISTS (SELECT 1 FROM sync_run r WHERE r.manga_id = m.id
+                                      AND r.status IN ('PENDING', 'RUNNING') AND r.sync_type = 'INCREMENTAL')
+                ), queue AS (
+                    SELECT count(*) AS due_works, EXTRACT(epoch FROM :now - min(due_at)) AS oldest_due
+                    FROM ready WHERE due_at <= :now
+                ), freshness AS (
+                    SELECT
+                        min(COALESCE(p.confirmed_through, m.tracking_started_at)) AS published,
+                        min(COALESCE(u.confirmed_through, m.tracking_started_at)) AS updated,
+                        min(GREATEST(m.tracking_started_at, h.completed_at, r.completed_at)) AS reconciled
+                    FROM manga m
+                    LEFT JOIN sync_checkpoint p ON p.manga_id = m.id AND p.query_type = 'PUBLISHED'
+                    LEFT JOIN sync_checkpoint u ON u.manga_id = m.id AND u.query_type = 'UPDATED'
+                    LEFT JOIN sync_checkpoint h ON h.manga_id = m.id AND h.query_type = 'HISTORY'
+                    LEFT JOIN sync_checkpoint r ON r.manga_id = m.id AND r.query_type = 'RECONCILE'
+                    WHERE m.tracking_enabled AND m.tracking_cadence <> 'ON_DEMAND'
+                )
+                SELECT due_works, oldest_due,
+                       EXTRACT(epoch FROM :now - published) AS published_age,
+                       EXTRACT(epoch FROM :now - updated) AS updated_age,
+                       EXTRACT(epoch FROM :now - reconciled) AS reconcile_age
+                FROM queue CROSS JOIN freshness
+                """).param("now", utc(now)).query((row, index) -> new QueueSnapshot(row.getLong("due_works"),
+                        Math.max(0, row.getDouble("oldest_due")),
+                        Math.max(0, row.getDouble("published_age")), Math.max(0, row.getDouble("updated_age")),
+                        Math.max(0, row.getDouble("reconcile_age")))).single();
     }
 
     @Override
@@ -70,17 +158,36 @@ class PostgresSyncStore implements SyncStore {
     }
 
     @Override
+    public boolean enqueue(long mangaId, Instant requestedAt) {
+        return jdbc.sql("""
+                INSERT INTO sync_run (manga_id, trigger_type, sync_type, status, requested_at)
+                VALUES (:manga, 'MANUAL', 'INCREMENTAL', 'PENDING', :requested)
+                ON CONFLICT (manga_id) WHERE status IN ('PENDING', 'RUNNING') DO NOTHING
+                """).param("manga", mangaId).param("requested", utc(requestedAt)).update() == 1;
+    }
+
+    @Override
     @Transactional
     public long startRun(long mangaId, Trigger trigger, Instant requestedAt, Instant startedAt) {
-        // The POC runs one scheduler instance. Under the per-manga lock, any older open run was interrupted.
-        jdbc.sql("""
-                UPDATE sync_run SET status = 'FAILED', result_code = 'INTERRUPTED',
-                                    finished_at = GREATEST(started_at, :now)
-                WHERE manga_id = :manga AND status = 'RUNNING' AND sync_type = 'INCREMENTAL'
-                """).param("manga", mangaId).param("now", utc(startedAt)).update();
+        var pending = jdbc.sql("""
+                UPDATE sync_run SET status = 'RUNNING', started_at = :now
+                WHERE manga_id = :manga AND status = 'PENDING' AND sync_type = 'INCREMENTAL'
+                RETURNING id
+                """).param("manga", mangaId).param("now", utc(startedAt)).query(Long.class).optional();
+        if (pending.isPresent()) {
+            return pending.get();
+        }
         return jdbc.sql("""
+                WITH interrupted AS (
+                    UPDATE sync_run SET status = 'FAILED', result_code = 'INTERRUPTED',
+                                        finished_at = GREATEST(started_at, :now)
+                    WHERE manga_id = :manga AND status = 'RUNNING' AND sync_type = 'INCREMENTAL'
+                    RETURNING trigger_type, requested_at
+                )
                 INSERT INTO sync_run (manga_id, trigger_type, sync_type, status, requested_at, started_at)
-                VALUES (:manga, :trigger, 'INCREMENTAL', 'RUNNING', :requested, :now) RETURNING id
+                VALUES (:manga, COALESCE((SELECT trigger_type FROM interrupted), :trigger),
+                        'INCREMENTAL', 'RUNNING', COALESCE((SELECT requested_at FROM interrupted), :requested), :now)
+                RETURNING id
                 """).param("manga", mangaId).param("trigger", trigger.name()).param("requested", utc(requestedAt))
                 .param("now", utc(startedAt)).query(Long.class).single();
     }
@@ -126,12 +233,27 @@ class PostgresSyncStore implements SyncStore {
     }
 
     @Override
+    @Transactional
     public void finish(long runId, Outcome outcome, String code, Instant finishedAt) {
         jdbc.sql("""
                 UPDATE sync_run SET status = :status, result_code = :code, finished_at = GREATEST(started_at, :now)
                 WHERE id = :run
                 """).param("run", runId).param("status", outcome.name()).param("code", code)
                 .param("now", utc(finishedAt)).update();
+        jdbc.sql("""
+                UPDATE manga SET next_sync_at = CASE
+                    WHEN NOT tracking_enabled OR tracking_cadence = 'ON_DEMAND' THEN NULL
+                    ELSE :now + make_interval(secs => CASE
+                        WHEN NOT :completed THEN :active
+                        WHEN tracking_cadence = 'MONTHLY' THEN :monthly
+                        WHEN tracking_cadence = 'HIATUS' THEN :hiatus
+                        ELSE :active END)
+                    END
+                WHERE id = (SELECT manga_id FROM sync_run WHERE id = :run)
+                """).param("run", runId).param("now", utc(finishedAt))
+                .param("completed", outcome == Outcome.COMPLETED).param("active", policy.active().toSeconds())
+                .param("monthly", policy.monthly().toSeconds()).param("hiatus", policy.hiatus().toSeconds())
+                .update();
     }
 
     private static OffsetDateTime utc(Instant instant) {

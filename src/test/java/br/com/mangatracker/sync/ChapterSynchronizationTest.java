@@ -14,8 +14,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.config.FixedRateTask;
 import org.springframework.scheduling.config.ScheduledTaskHolder;
@@ -31,7 +34,8 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest(properties = "debug=false")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "debug=false")
+@org.springframework.test.context.ActiveProfiles("poc-verification")
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class ChapterSynchronizationTest {
     private static final String SCHEMA = "sync_test_" + UUID.randomUUID().toString().replace("-", "");
@@ -53,21 +57,23 @@ class ChapterSynchronizationTest {
     private final SyncClock clock;
     private final MeterRegistry metrics;
     private final ScheduledTaskHolder tasks;
+    private final TestRestTemplate http;
 
     ChapterSynchronizationTest(ChapterSynchronization sync, JdbcClient jdbc, SyncClock clock,
-                               MeterRegistry metrics, ScheduledTaskHolder tasks) {
+                               MeterRegistry metrics, ScheduledTaskHolder tasks, TestRestTemplate http) {
         this.sync = sync;
         this.jdbc = jdbc;
         this.clock = clock;
         this.metrics = metrics;
         this.tasks = tasks;
+        this.http = http;
     }
 
     @Test
     void replaysPartialPagesAndPersistsIndependentCheckpointsWithoutRetryingRateLimits() {
         assertThat(tasks.getScheduledTasks()).anySatisfy(task ->
                 assertThat(task.getTask()).isInstanceOfSatisfying(FixedRateTask.class, schedule -> {
-                    assertThat(schedule.getIntervalDuration()).isEqualTo(Duration.ofMinutes(15));
+                    assertThat(schedule.getIntervalDuration()).isEqualTo(Duration.ofMinutes(1));
                     assertThat(schedule.getInitialDelayDuration()).isEqualTo(Duration.ofMinutes(15));
                 }));
         String path = "/manga/" + registerManga() + "/feed";
@@ -76,12 +82,14 @@ class ChapterSynchronizationTest {
         String secondId = UUID.randomUUID().toString();
         stubPage(path, "publishAt", since, 0, 2, publication(firstId, "1"));
         upstream.stubFor(query(path, "publishAt", since, 1).willReturn(aResponse().withStatus(503)));
+        stubPage(path, "updatedAt", since, 0, 0, "");
 
         sync.tick();
 
         assertThat(latestRun()).isEqualTo("FAILED");
         assertThat(checkpoint("PUBLISHED").nextOffset()).isEqualTo(1);
         assertThat(checkpoint("PUBLISHED").confirmed()).isNull();
+        assertThat(checkpoint("UPDATED").confirmed()).isEqualTo(clock.now);
         assertThat(publications()).isEqualTo(1L);
         Instant firstSeen = firstSeen(firstId);
         assertThat(metrics.get("tracker.sync.retries").counter().count()).isEqualTo(2);
@@ -92,7 +100,7 @@ class ChapterSynchronizationTest {
         clock.now = clock.now.plus(Duration.ofMinutes(15));
         stubPage(path, "publishAt", since, 0, 2, publication(firstId, "1"));
         stubPage(path, "publishAt", since, 1, 2, publication(secondId, "2"));
-        stubPage(path, "updatedAt", since, 0, 0, "");
+        stubPage(path, "updatedAt", "2025-04-01T11:00:00", 0, 0, "");
         sync.tick();
 
         assertThat(latestRun()).isEqualTo("COMPLETED");
@@ -106,17 +114,38 @@ class ChapterSynchronizationTest {
         assertThat(metrics.get("tracker.sync.detection.delay").timer().count()).isEqualTo(2);
 
         upstream.resetAll();
+        Instant lastConfirmed = clock.now;
+        clock.now = clock.now.plus(Duration.ofMinutes(15));
+        stubPage(path, "publishAt", "2025-04-01T11:15:00", 0, 3, publication(firstId, "1"));
+        stubPage(path, "publishAt", "2025-04-01T11:15:00", 1, 2, publication(firstId, "1"));
+        stubPage(path, "updatedAt", "2025-04-01T11:15:00", 0, 0, "");
+        sync.tick();
+        assertThat(latestRun()).isEqualTo("PARTIAL");
+        assertThat(jdbc.sql("SELECT result_code FROM sync_run ORDER BY id DESC LIMIT 1")
+                .query(String.class).single()).isEqualTo("PROVIDER_FEED_CHANGED");
+        assertThat(checkpoint("PUBLISHED").confirmed()).isEqualTo(lastConfirmed);
+        assertThat(checkpoint("UPDATED").confirmed()).isEqualTo(clock.now);
+        assertThat(publications()).isEqualTo(2L);
+
+        upstream.resetAll();
         upstream.stubFor(query(path, "publishAt", "2025-04-01T11:15:00", 0)
                 .willReturn(aResponse().withStatus(429).withHeader("Retry-After", "900")));
-        Instant lastConfirmed = clock.now;
+        Instant lastUpdated = clock.now;
         clock.now = clock.now.plus(Duration.ofMinutes(15));
         sync.tick();
         assertThat(latestRun()).isEqualTo("DEFERRED");
         sync.tick();
         assertThat(latestRun()).isEqualTo("DEFERRED");
         assertThat(checkpoint("PUBLISHED").confirmed()).isEqualTo(lastConfirmed);
+        assertThat(checkpoint("UPDATED").confirmed()).isEqualTo(lastUpdated);
         assertThat(metrics.get("tracker.sync.rate.limited").counter().count()).isEqualTo(1);
+        var response = http.getForEntity("/api/providers/mangadex/manga?title=Blue%20Lock", String.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertThat(response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).matches("\\d+");
+        assertThat(jdbc.sql("SELECT rate_limited_until FROM provider_state WHERE provider = 'mangadex'")
+                .query(OffsetDateTime.class).single().toInstant()).isEqualTo(clock.now.plusSeconds(900));
         upstream.verify(1, getRequestedFor(urlPathEqualTo(path)));
+        upstream.verify(0, getRequestedFor(urlPathEqualTo("/manga")));
     }
 
     private String registerManga() {

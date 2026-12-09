@@ -4,6 +4,7 @@ import br.com.mangatracker.catalog.MangaSearch;
 import br.com.mangatracker.catalog.MangaMetadataSource;
 import br.com.mangatracker.chapter.ChapterFeed;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.time.Duration;
@@ -14,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Objects;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,7 +38,7 @@ class MangaDexSearch implements MangaSearch, MangaMetadataSource, ChapterFeed {
     private final RestClient client;
     private final MangaDexRequestGate gate;
 
-    MangaDexSearch(RestClient.Builder builder, MangaDexRequestGate gate,
+    MangaDexSearch(RestClient.Builder builder, MangaDexRequestGate gate, MeterRegistry metrics,
                    @Value("${mangadex.base-url}") String baseUrl,
                    @Value("${mangadex.user-agent}") String userAgent,
                    @Value("${mangadex.connect-timeout}") Duration connectTimeout,
@@ -50,8 +52,13 @@ class MangaDexSearch implements MangaSearch, MangaMetadataSource, ChapterFeed {
         };
         factory.setConnectTimeout(connectTimeout);
         factory.setReadTimeout(readTimeout);
+        var requests = metrics.counter("tracker.provider.requests", "provider", "mangadex");
         this.client = builder.baseUrl(baseUrl)
                 .requestFactory(factory)
+                .requestInterceptor((request, body, execution) -> {
+                    requests.increment();
+                    return execution.execute(request, body);
+                })
                 .defaultHeader(HttpHeaders.USER_AGENT, userAgent)
                 .defaultHeader(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
                 .build();
@@ -157,7 +164,10 @@ class MangaDexSearch implements MangaSearch, MangaMetadataSource, ChapterFeed {
                 }
                 var manga = toManga(response.data);
                 var attributes = response.data.attributes;
-                return Optional.of(new Metadata(manga.title(), attributes.originalLanguage, attributes.status));
+                var alternateTitles = attributes.altTitles == null ? List.<String>of() : attributes.altTitles.stream()
+                        .filter(Objects::nonNull).flatMap(title -> title.values().stream())
+                        .filter(title -> title != null && !title.isBlank()).map(String::strip).distinct().toList();
+                return Optional.of(new Metadata(manga.title(), attributes.originalLanguage, attributes.status, alternateTitles));
             });
         } catch (RestClientException ex) {
             throw new Unavailable("MangaDex request failed", ex);
@@ -168,14 +178,20 @@ class MangaDexSearch implements MangaSearch, MangaMetadataSource, ChapterFeed {
         var status = upstream.getStatusCode();
         HttpHeaders headers = upstream.getHeaders();
         if (status.value() == 429) {
-            gate.pause(headers);
+            Instant retryAt = gate.pause(headers);
             log.warn("MangaDex rate limit reached, requests suspended");
-            throw new RateLimited();
+            throw new RateLimited(retryAt);
         } else if (status.value() == 403 || (status.is2xxSuccessful()
                 && MediaType.TEXT_HTML.isCompatibleWith(headers.getContentType()))) {
             gate.block();
             log.warn("MangaDex access blocked, requests suspended until operator review");
-            throw new Unavailable("MangaDex access blocked");
+            throw new ProviderBlocked("MangaDex access blocked");
+        }
+        if (status.value() == 503) {
+            Instant retryAt = gate.pauseService(headers);
+            if (retryAt != null) {
+                throw new ServiceCooldown(retryAt);
+            }
         }
         if (status.is5xxServerError()) {
             throw new TransientFailure("MangaDex responded with HTTP " + status.value(), null);
@@ -218,7 +234,8 @@ class MangaDexSearch implements MangaSearch, MangaMetadataSource, ChapterFeed {
     private record DetailResponse(String result, String response, MangaResponse data) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record Attributes(Map<String, String> title, String originalLanguage, String status) {}
+    private record Attributes(Map<String, String> title, String originalLanguage, String status,
+                              List<Map<String, String>> altTitles) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record FeedResponse(String result, String response, List<FeedItem> data,

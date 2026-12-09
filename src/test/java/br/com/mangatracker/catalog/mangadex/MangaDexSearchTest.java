@@ -1,19 +1,32 @@
 package br.com.mangatracker.catalog.mangadex;
 
 import br.com.mangatracker.catalog.MangaSearch.Unavailable;
+import br.com.mangatracker.catalog.mangadex.MangaDexProviderState.State;
+import br.com.mangatracker.catalog.web.ProviderHttpFailure;
+import br.com.mangatracker.chapter.ChapterFeed.RateLimited;
+import br.com.mangatracker.chapter.ChapterFeed.ServiceCooldown;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.net.SocketTimeoutException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.web.client.RestClient;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class MangaDexSearchTest {
     private static final String MANGA_PATH = "/manga";
@@ -77,10 +90,46 @@ class MangaDexSearchTest {
                         validHeaders ? Long.toString(Instant.now().plusSeconds(600).getEpochSecond()) : "invalid")));
         var search = searchWithTimeout(Duration.ofSeconds(2));
 
-        assertThatThrownBy(() -> search.search("Blue Lock", 5, 0)).hasMessageContaining("HTTP 429");
+        assertThatThrownBy(() -> search.search("Blue Lock", 5, 0))
+                .isInstanceOfSatisfying(RateLimited.class, failure -> {
+                    var response = ProviderHttpFailure.response(failure, "Provider unavailable");
+                    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+                    assertThat(Long.parseLong(response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER))).isPositive();
+                });
         assertThatThrownBy(() -> search.search("Blue Lock", 5, 0))
                 .isInstanceOf(Unavailable.class).hasMessageContaining("suspended");
         upstream.verify(1, getRequestedFor(urlPathEqualTo(MANGA_PATH)));
+    }
+
+    @Test
+    void treatsServiceRetryAfterAs503AndPausesFeedAndSearch() {
+        upstream.stubFor(get(urlPathEqualTo(MANGA_PATH)).willReturn(aResponse().withStatus(503)
+                .withHeader(HttpHeaders.RETRY_AFTER, "30")));
+        var search = searchWithTimeout(Duration.ofSeconds(2));
+
+        assertThatThrownBy(() -> search.search("Blue Lock", 5, 0))
+                .isInstanceOfSatisfying(ServiceCooldown.class, failure -> {
+                    var response = ProviderHttpFailure.response(failure, "Provider unavailable");
+                    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+                    assertThat(Long.parseLong(response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER))).isPositive();
+                });
+        assertThatThrownBy(() -> search.fetchChapters("manga", 100, 0)).isInstanceOf(ServiceCooldown.class);
+        upstream.verify(1, anyRequestedFor(anyUrl()));
+    }
+
+    @Test
+    void searchWaitsBrieflyForTheSharedPermitAfterAFeedRequest() {
+        upstream.stubFor(get(urlPathEqualTo("/manga/manga/feed")).willReturn(okJson("""
+                {"result":"ok","response":"collection","limit":100,"offset":0,"total":0,"data":[]}
+                """)));
+        upstream.stubFor(get(urlPathEqualTo(MANGA_PATH)).willReturn(okJson("""
+                {"result":"ok","response":"collection","limit":5,"offset":0,"total":0,"data":[]}
+                """)));
+        var search = searchWithTimeout(Duration.ofSeconds(2));
+
+        search.fetchChapters("manga", 100, 0);
+        assertThat(search.search("Blue Lock", 5, 0).data()).isEmpty();
+        upstream.verify(2, anyRequestedFor(anyUrl()));
     }
 
     @Test
@@ -112,7 +161,15 @@ class MangaDexSearchTest {
     }
 
     private MangaDexSearch searchWithTimeout(Duration readTimeout) {
-        return new MangaDexSearch(RestClient.builder(), new MangaDexRequestGate(), upstream.baseUrl(),
+        var state = new AtomicReference<>(State.EMPTY);
+        var store = mock(MangaDexProviderState.class);
+        when(store.read()).thenAnswer(invocation -> state.get());
+        doAnswer(invocation -> {
+            state.updateAndGet(previous -> previous.merge(invocation.getArgument(0)));
+            return null;
+        }).when(store).save(any(State.class));
+        return new MangaDexSearch(RestClient.builder(), new MangaDexRequestGate(Clock.systemUTC(), store),
+                new SimpleMeterRegistry(), upstream.baseUrl(),
                 "MangaTrackerPOC/0.1", Duration.ofSeconds(2), readTimeout);
     }
 }

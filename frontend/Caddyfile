@@ -1,0 +1,11 @@
+{$MANGA_SITE:http://localhost:8081} {
+	handle /api/* {
+		reverse_proxy {$MANGA_UPSTREAM:127.0.0.1:8080}
+	}
+
+	handle {
+		root * "{$MANGA_WEB_ROOT:dist/manga-tracker/browser}"
+		try_files {path} /index.html
+		file_server
+	}
+}
