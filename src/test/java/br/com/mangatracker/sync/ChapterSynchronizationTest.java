@@ -14,8 +14,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.config.FixedRateTask;
 import org.springframework.scheduling.config.ScheduledTaskHolder;
@@ -31,7 +34,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest(properties = "debug=false")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "debug=false")
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class ChapterSynchronizationTest {
     private static final String SCHEMA = "sync_test_" + UUID.randomUUID().toString().replace("-", "");
@@ -53,14 +56,16 @@ class ChapterSynchronizationTest {
     private final SyncClock clock;
     private final MeterRegistry metrics;
     private final ScheduledTaskHolder tasks;
+    private final TestRestTemplate http;
 
     ChapterSynchronizationTest(ChapterSynchronization sync, JdbcClient jdbc, SyncClock clock,
-                               MeterRegistry metrics, ScheduledTaskHolder tasks) {
+                               MeterRegistry metrics, ScheduledTaskHolder tasks, TestRestTemplate http) {
         this.sync = sync;
         this.jdbc = jdbc;
         this.clock = clock;
         this.metrics = metrics;
         this.tasks = tasks;
+        this.http = http;
     }
 
     @Test
@@ -119,7 +124,13 @@ class ChapterSynchronizationTest {
         assertThat(checkpoint("PUBLISHED").confirmed()).isEqualTo(lastConfirmed);
         assertThat(checkpoint("UPDATED").confirmed()).isEqualTo(lastConfirmed);
         assertThat(metrics.get("tracker.sync.rate.limited").counter().count()).isEqualTo(1);
+        var response = http.getForEntity("/api/providers/mangadex/manga?title=Blue%20Lock", String.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertThat(response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).matches("\\d+");
+        assertThat(jdbc.sql("SELECT rate_limited_until FROM provider_state WHERE provider = 'mangadex'")
+                .query(OffsetDateTime.class).single().toInstant()).isEqualTo(clock.now.plusSeconds(900));
         upstream.verify(1, getRequestedFor(urlPathEqualTo(path)));
+        upstream.verify(0, getRequestedFor(urlPathEqualTo("/manga")));
     }
 
     private String registerManga() {

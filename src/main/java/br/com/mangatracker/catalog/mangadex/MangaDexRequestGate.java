@@ -1,74 +1,140 @@
 package br.com.mangatracker.catalog.mangadex;
 
 import br.com.mangatracker.catalog.MangaSearch.Unavailable;
+import br.com.mangatracker.catalog.mangadex.MangaDexProviderState.State;
 import br.com.mangatracker.chapter.ChapterFeed.ProviderBlocked;
 import br.com.mangatracker.chapter.ChapterFeed.RateLimitPaused;
+import br.com.mangatracker.chapter.ChapterFeed.ServiceCooldown;
 import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayDeque;
 import java.util.concurrent.TimeUnit;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 
 @Component
 class MangaDexRequestGate {
     private static final long REQUEST_INTERVAL_NANOS = 500_000_000;
+    private static final long INTERACTIVE_WAIT_NANOS = TimeUnit.SECONDS.toNanos(1);
 
-    private final Clock clock = Clock.systemUTC();
+    private final Clock clock;
+    private final MangaDexProviderState store;
+    private final ArrayDeque<Object> waiters = new ArrayDeque<>();
     private long nextRequest = System.nanoTime();
-    private Instant pausedUntil = Instant.MIN;
-    private boolean blocked;
+    private State pending;
 
-    synchronized void acquire() {
-        checkAvailability();
-        long now = System.nanoTime();
-        if (now - nextRequest < 0) {
-            throw new Unavailable("MangaDex request budget exhausted");
-        }
-        nextRequest = now + REQUEST_INTERVAL_NANOS;
+    MangaDexRequestGate(Clock clock, MangaDexProviderState store) {
+        this.clock = clock;
+        this.store = store;
     }
 
-    synchronized void awaitPermit() {
+    void acquire() {
+        awaitPermit(INTERACTIVE_WAIT_NANOS);
+    }
+
+    void awaitPermit() {
+        awaitPermit(Long.MAX_VALUE);
+    }
+
+    private synchronized void awaitPermit(long budget) {
         checkAvailability();
-        long remaining;
-        while ((remaining = nextRequest - System.nanoTime()) > 0) {
-            try {
-                TimeUnit.NANOSECONDS.timedWait(this, remaining);
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-                throw new Unavailable("Interrupted while waiting for the MangaDex request budget", ex);
+        var ticket = new Object();
+        long started = System.nanoTime();
+        waiters.addLast(ticket);
+        try {
+            while (true) {
+                long now = System.nanoTime();
+                long remainingBudget = budget - (now - started);
+                if (remainingBudget <= 0) {
+                    throw new Unavailable("MangaDex request budget exhausted");
+                }
+                if (waiters.peekFirst() == ticket) {
+                    long untilPermit = nextRequest - now;
+                    if (untilPermit <= 0) {
+                        checkAvailability();
+                        nextRequest = System.nanoTime() + REQUEST_INTERVAL_NANOS;
+                        return;
+                    }
+                    TimeUnit.NANOSECONDS.timedWait(this, Math.min(untilPermit, remainingBudget));
+                } else {
+                    TimeUnit.NANOSECONDS.timedWait(this, remainingBudget);
+                }
             }
-            checkAvailability();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new Unavailable("Interrupted while waiting for the MangaDex request budget", ex);
+        } finally {
+            waiters.remove(ticket);
+            notifyAll();
         }
-        acquire();
     }
 
     private void checkAvailability() {
-        if (blocked) {
+        State state;
+        try {
+            flushPending();
+            state = store.read();
+        } catch (DataAccessException ex) {
+            throw new Unavailable("MangaDex request state unavailable", ex);
+        }
+        if (state.blocked()) {
             throw new ProviderBlocked("MangaDex requests are suspended");
         }
-        if (clock.instant().isBefore(pausedUntil)) {
-            throw new RateLimitPaused();
+        Instant now = clock.instant();
+        if (state.rateLimitedUntil() != null && now.isBefore(state.rateLimitedUntil())) {
+            throw new RateLimitPaused(state.rateLimitedUntil());
+        }
+        if (state.unavailableUntil() != null && now.isBefore(state.unavailableUntil())) {
+            throw new ServiceCooldown(state.unavailableUntil());
         }
     }
 
-    synchronized void pause(HttpHeaders headers) {
+    synchronized Instant pause(HttpHeaders headers) {
         Instant now = clock.instant();
         Instant retryAfter = retryAfter(headers.getFirst(HttpHeaders.RETRY_AFTER), now);
         Instant providerRetry = providerRetryAfter(headers.getFirst("X-RateLimit-Retry-After"));
         Instant deadline = retryAfter.isAfter(providerRetry) ? retryAfter : providerRetry;
-        if (deadline.equals(Instant.MIN)) {
+        if (deadline.isBefore(now)) {
             deadline = now.plusSeconds(900);
         }
-        if (deadline.isAfter(pausedUntil)) {
-            pausedUntil = deadline;
+        persist(new State(deadline, null, false));
+        return deadline;
+    }
+
+    synchronized Instant pauseService(HttpHeaders headers) {
+        Instant now = clock.instant();
+        Instant deadline = retryAfter(headers.getFirst(HttpHeaders.RETRY_AFTER), now);
+        if (!deadline.isAfter(now)) {
+            return null;
         }
+        persist(new State(null, deadline, false));
+        return deadline;
     }
 
     synchronized void block() {
-        blocked = true;
+        persist(new State(null, null, true));
+    }
+
+    private void persist(State state) {
+        pending = pending == null ? state : pending.merge(state);
+        try {
+            flushPending();
+        } catch (DataAccessException ex) {
+            throw new Unavailable("MangaDex request state unavailable", ex);
+        } finally {
+            notifyAll();
+        }
+    }
+
+    private void flushPending() {
+        if (pending != null) {
+            store.save(pending);
+            pending = null;
+        }
     }
 
     private Instant retryAfter(String value, Instant now) {

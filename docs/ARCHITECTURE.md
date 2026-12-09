@@ -44,9 +44,10 @@ Os limites, filtros e a política de uso estão documentados nos [requisitos](RE
 
 ### Chamadas externas e falhas
 
-- Compartilhar um limitador de duas requisições por segundo entre busca, metadados e sincronização. Enviar um `User-Agent` identificável e usar HTTPS com TLS 1.3.
-- Ao receber `429`, suspender as chamadas do provedor até o prazo informado por `Retry-After` ou `X-RateLimit-Retry-After`. Se ambos forem válidos, respeitar o prazo mais longo. Sem prazo válido, esperar 15 minutos. Registrar a pausa e manter o checkpoint confirmado.
-- Fazer no máximo três tentativas por página em caso de erro de transporte, incluindo timeout, ou resposta `5xx`, com esperas de 500 ms e 1 s e uso do mesmo limitador. Um `429` encerra a execução como `DEFERRED` e ativa a pausa no limitador em memória. Um `403` de bloqueio ou resposta de verificação suspende chamadas até revisão do operador. Respostas inválidas interrompem a consulta sem retry imediato.
+- Compartilhar um limitador de duas requisições por segundo entre busca, metadados e sincronização. A fila concede permissões por ordem de chegada. Busca e detalhe esperam até um segundo pela cota local. Enviar um `User-Agent` identificável e usar HTTPS com TLS 1.3.
+- Ao receber `429`, persistir a pausa em `provider_state` (Flyway V4) até o maior prazo válido entre `Retry-After` e `X-RateLimit-Retry-After`, com padrão de 15 minutos. O sincronizador registra `DEFERRED`. A API síncrona retorna `429` com `Retry-After` durante a pausa.
+- Um `503` com `Retry-After` futuro também persiste uma pausa e adia o sincronizador. A API síncrona retorna `503` com o cabeçalho. Em falha transitória sem prazo explícito, o sincronizador tenta até três vezes por página, com esperas de 500 ms e 1 s acrescidas de 0 a 250 ms de jitter. Busca e detalhe fazem uma única tentativa. Respostas inválidas interrompem a consulta sem retry imediato.
+- Um `403` de bloqueio ou resposta de verificação persiste a suspensão até revisão do operador. Depois de confirmar que o provedor liberou o acesso, o operador pode executar `UPDATE provider_state SET blocked = false WHERE provider = 'mangadex'`. Os prazos de pausa ficam preservados.
 - Uma falha isolada deixa o marco confirmado da consulta em que ocorreu no último valor válido. As outras consultas da obra ainda podem concluir e confirmar seus próprios marcos, inclusive a reconciliação se estiver devida. A execução fica `FAILED` por falha de consulta e `DEFERRED` se houver pausa por limite, que tem precedência. Pausa por limite ou bloqueio do provedor interrompe as consultas restantes da obra e preserva páginas já confirmadas.
 
 ## API REST local

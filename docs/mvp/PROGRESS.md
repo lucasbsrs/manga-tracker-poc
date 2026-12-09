@@ -112,3 +112,13 @@ docker compose -p manga-tracker-m01-baseline down
 - **Execução:** a primeira rodada de `mvn -B -ntp clean verify` teve uma falha na mensagem de suspensão após `403`. A mensagem foi restaurada. A segunda rodada, em PostgreSQL isolado na porta 55436 e banco novo `manga_tracker_m11_retry`, terminou com **BUILD SUCCESS**, **27 testes aprovados**, zero falhas, erros ou ignorados, em 33,514 s.
 - O código, os testes e os documentos de arquitetura e progresso foram atualizados. O rollback pode usar o JAR anterior com o mesmo esquema, pois a tarefa não adicionou migrations. Custo recorrente adicional de **R$ 0/mês**. A coleta M0.3 continua com seu JAR e banco próprios.
 - Próxima tarefa de implementação: **M1.2**, pendente de aprovação.
+
+## M1.2 · Cooldown persistente do provedor · 9 de dezembro de 2026
+
+**Concluída.** A migration aditiva V4 cria `provider_state`. O MangaDex grava prazos separados para `429` e `503` com `Retry-After`, além do bloqueio por `403` ou HTML de verificação. Recriar o limitador preserva o estado e uma gravação concorrente de prazo menor não reduz uma pausa existente. O bloqueio é liberado por revisão manual, conforme a arquitetura.
+
+- A API síncrona distingue `429` de `503` e devolve `Retry-After` nas pausas. O sincronizador registra a causa ao adiar o processamento. Para falhas transitórias sem prazo explícito, ele faz até três tentativas por página, com espera de 500 ms e 1 s acrescida de até 250 ms de jitter.
+- Busca, detalhe e feed usam a mesma fila por ordem de chegada, com intervalo de 500 ms entre permissões por instância. Busca e detalhe aguardam até um segundo pela cota. A limitação de taxa entre instâncias fica fora desta tarefa.
+- **Validação:** `mvn -B -ntp clean verify` em PostgreSQL isolado na porta 55437, banco final `manga_tracker_m12_final`, terminou com **BUILD SUCCESS**, **30 testes aprovados**, zero falhas, erros ou ignorados, em 32,965 s. A suíte cobre recriar o limitador com prazos e bloqueio persistidos, preferência pelo maior prazo de `429`, `503` com pausa, compartilhamento da cota, resposta REST `429` com cabeçalho e ausência de tráfego ao provedor durante a pausa. O banco isolado começou vazio e aplicou V1–V4.
+- **Operação e rollback:** README, arquitetura, código, testes e plano atualizados. Custo recorrente adicional de **R$ 0/mês**. Em um rollback do JAR, preserve V4 e mantenha o tráfego de integração suspenso enquanto houver cooldown ou bloqueio ativo, pois o JAR anterior não lê esse estado persistido. A coleta M0.3 segue com o próprio JAR e banco.
+- Próxima tarefa de implementação: **M1.3**, pendente de aprovação.

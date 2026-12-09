@@ -44,7 +44,7 @@ class MangaCatalogController {
         } catch (ImportManga.NotFound ex) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Provider or external manga not found", ex);
         } catch (MangaSearch.Unavailable ex) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Provider unavailable", ex);
+            throw ProviderHttpFailure.response(ex, "Provider unavailable");
         }
     }
 

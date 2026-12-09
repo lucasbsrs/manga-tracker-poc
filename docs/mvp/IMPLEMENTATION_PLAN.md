@@ -14,7 +14,7 @@ Aceite: baseline reproduzível, riscos documentados, decisão de fonte; M0.3 pod
 
 ## M1 — Robustez e custo do tracking (P0; depende M0.1)
 - [x] M1.1 Isolar falhas entre consultas por publicação, atualização e reconciliação; respeitar pausa global e não avançar checkpoint em falha. [Evidências](PROGRESS.md#m11--isolamento-de-falhas--9-de-dezembro-de-2026).
-- [ ] M1.2 Persistir cooldown do provider (Retry-After quando disponível); distinguir 429/503, aplicar backoff limitado e jitter; evitar disputa entre busca e scheduler.
+- [x] M1.2 Persistir cooldown do provider (Retry-After quando disponível); distinguir 429/503, aplicar backoff limitado e jitter; evitar disputa entre busca e scheduler. [Evidências](PROGRESS.md#m12--cooldown-persistente-do-provedor--9-de-dezembro-de-2026).
 - [ ] M1.3 Manter uma instância explicitamente; impedir sobreposição por obra; recuperar jobs interrompidos; testar restart durante processamento.
 - [ ] M1.4 Testar paginação mutável, teto de 10 mil e cobertura parcial; não ocultar lacunas. Definir política de correções e capítulos órfãos preservando IDs e progresso futuro.
 - [ ] M1.5 Introduzir next_sync_at e seleção limitada de obras acompanhadas; intervalos configuráveis (15–60 min ativas, 12h mensais, 7 dias hiato, finalizadas sob demanda). Reativar ao seguir novamente. Não eliminar dados ao deixar de seguir.

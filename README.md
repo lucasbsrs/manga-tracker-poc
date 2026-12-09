@@ -29,7 +29,7 @@ Consulte `http://127.0.0.1:8080/actuator/health` para verificar a inicializaçã
 curl "http://127.0.0.1:8080/api/providers/mangadex/manga?title=Blue%20Lock&limit=5&offset=0"
 ```
 
-A resposta contém os IDs externos, os títulos localizados e os campos `limit`, `offset` e `total`. Quando o MangaDex está indisponível, a aplicação retorna HTTP `503`.
+A resposta contém os IDs externos, os títulos localizados e os campos `limit`, `offset` e `total`. Durante uma pausa por limite do MangaDex, a aplicação retorna HTTP `429` com `Retry-After`. Indisponibilidade retorna `503`, com `Retry-After` quando o provedor informa um prazo.
 
 ## Importar e consultar uma obra
 
@@ -50,7 +50,7 @@ curl -X POST 'http://127.0.0.1:8080/api/mangas/1/chapters/import'
 curl 'http://127.0.0.1:8080/api/mangas/1/chapters?language=pt-br&limit=20&offset=0'
 ```
 
-A carga manual percorre páginas do feed e retorna `COMPLETED` ou `PARTIAL` com a quantidade de entradas percorridas. Uma falha do provedor retorna `503`, e páginas já confirmadas continuam disponíveis. Repita o POST para refazer a varredura sem duplicar capítulos ou publicações. A consulta da obra expõe `chapterHistoryStatus`. Para consultar um capítulo específico, use `GET /api/mangas/{id}/chapters/{chapterId}`.
+A carga manual percorre páginas do feed e retorna `COMPLETED` ou `PARTIAL` com a quantidade de entradas percorridas. Em caso de limite do provedor, retorna `429` com `Retry-After`. Outras falhas do provedor retornam `503`. Páginas já confirmadas continuam disponíveis. Repita o POST para refazer a varredura sem duplicar capítulos ou publicações. A consulta da obra expõe `chapterHistoryStatus`. Para consultar um capítulo específico, use `GET /api/mangas/{id}/chapters/{chapterId}`.
 
 Cada publicação inclui `publishAt`, `firstSeenAt` e `detectionDelaySeconds`. O atraso é `null` quando não há amostra persistida, como na carga histórica manual.
 

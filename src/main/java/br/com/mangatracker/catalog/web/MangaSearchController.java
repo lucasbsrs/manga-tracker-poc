@@ -31,7 +31,7 @@ class MangaSearchController {
         try {
             return search.search(title.strip(), limit, offset);
         } catch (MangaSearch.Unavailable ex) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "MangaDex unavailable", ex);
+            throw ProviderHttpFailure.response(ex, "MangaDex unavailable");
         }
     }
 }

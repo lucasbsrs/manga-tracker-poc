@@ -168,14 +168,20 @@ class MangaDexSearch implements MangaSearch, MangaMetadataSource, ChapterFeed {
         var status = upstream.getStatusCode();
         HttpHeaders headers = upstream.getHeaders();
         if (status.value() == 429) {
-            gate.pause(headers);
+            Instant retryAt = gate.pause(headers);
             log.warn("MangaDex rate limit reached, requests suspended");
-            throw new RateLimited();
+            throw new RateLimited(retryAt);
         } else if (status.value() == 403 || (status.is2xxSuccessful()
                 && MediaType.TEXT_HTML.isCompatibleWith(headers.getContentType()))) {
             gate.block();
             log.warn("MangaDex access blocked, requests suspended until operator review");
             throw new ProviderBlocked("MangaDex access blocked");
+        }
+        if (status.value() == 503) {
+            Instant retryAt = gate.pauseService(headers);
+            if (retryAt != null) {
+                throw new ServiceCooldown(retryAt);
+            }
         }
         if (status.is5xxServerError()) {
             throw new TransientFailure("MangaDex responded with HTTP " + status.value(), null);

@@ -5,8 +5,10 @@ import br.com.mangatracker.catalog.ImportManga.NotFound;
 import br.com.mangatracker.chapter.ChapterFeed;
 import br.com.mangatracker.chapter.ChapterFeed.Change;
 import br.com.mangatracker.chapter.ChapterFeed.ProviderBlocked;
+import br.com.mangatracker.chapter.ChapterFeed.ProviderCooldown;
 import br.com.mangatracker.chapter.ChapterFeed.RateLimitPaused;
 import br.com.mangatracker.chapter.ChapterFeed.RateLimited;
+import br.com.mangatracker.chapter.ChapterFeed.ServiceCooldown;
 import br.com.mangatracker.chapter.ChapterFeed.TransientFailure;
 import br.com.mangatracker.chapter.ChapterImportLock;
 import br.com.mangatracker.chapter.ChapterHistory.PageWrite;
@@ -24,6 +26,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -123,7 +126,7 @@ public class ChapterSynchronization {
                         outcome = Outcome.PARTIAL;
                         code = "PROVIDER_RESULT_LIMIT";
                     }
-                } catch (RateLimited | RateLimitPaused | ProviderBlocked ex) {
+                } catch (ProviderCooldown | ProviderBlocked ex) {
                     throw ex;
                 } catch (RuntimeException ex) {
                     if (Thread.currentThread().isInterrupted()) {
@@ -144,6 +147,9 @@ public class ChapterSynchronization {
         } catch (RateLimitPaused ex) {
             outcome = Outcome.DEFERRED;
             code = "RATE_LIMIT_PAUSE_ACTIVE";
+        } catch (ServiceCooldown ex) {
+            outcome = Outcome.DEFERRED;
+            code = "PROVIDER_RETRY_AFTER";
         } catch (RuntimeException ex) {
             outcome = Outcome.FAILED;
             code = ex instanceof Unavailable ? "PROVIDER_UNAVAILABLE" : "SYNC_ERROR";
@@ -197,7 +203,8 @@ public class ChapterSynchronization {
                 }
                 counter("tracker.sync.retries", target.provider()).increment();
                 try {
-                    Thread.sleep(Duration.ofMillis(500L * attempt));
+                    long jitter = ThreadLocalRandom.current().nextLong(251);
+                    Thread.sleep(Duration.ofMillis(500L * attempt + jitter));
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                     throw new Unavailable("Synchronization interrupted during retry", interrupted);
