@@ -1,6 +1,7 @@
 package br.com.mangatracker.catalog.mangadex;
 
 import br.com.mangatracker.catalog.MangaSearch.Unavailable;
+import br.com.mangatracker.chapter.ChapterFeed.ProviderBlocked;
 import br.com.mangatracker.chapter.ChapterFeed.RateLimitPaused;
 import java.time.Clock;
 import java.time.DateTimeException;
@@ -46,7 +47,7 @@ class MangaDexRequestGate {
 
     private void checkAvailability() {
         if (blocked) {
-            throw new Unavailable("MangaDex requests are suspended");
+            throw new ProviderBlocked("MangaDex requests are suspended");
         }
         if (clock.instant().isBefore(pausedUntil)) {
             throw new RateLimitPaused();

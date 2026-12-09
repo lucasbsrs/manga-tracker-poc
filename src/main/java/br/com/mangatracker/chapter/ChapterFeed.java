@@ -37,6 +37,12 @@ public interface ChapterFeed {
         }
     }
 
+    class ProviderBlocked extends Unavailable {
+        public ProviderBlocked(String message) {
+            super(message);
+        }
+    }
+
     record Page(List<Publication> publications, int total) {}
 
     record Publication(String externalId, String volume, String number, String title,

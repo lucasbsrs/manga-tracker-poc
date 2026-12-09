@@ -4,6 +4,7 @@ import br.com.mangatracker.catalog.MangaSearch.Unavailable;
 import br.com.mangatracker.catalog.ImportManga.NotFound;
 import br.com.mangatracker.chapter.ChapterFeed;
 import br.com.mangatracker.chapter.ChapterFeed.Change;
+import br.com.mangatracker.chapter.ChapterFeed.ProviderBlocked;
 import br.com.mangatracker.chapter.ChapterFeed.RateLimitPaused;
 import br.com.mangatracker.chapter.ChapterFeed.RateLimited;
 import br.com.mangatracker.chapter.ChapterFeed.TransientFailure;
@@ -112,13 +113,29 @@ public class ChapterSynchronization {
         Outcome outcome = Outcome.COMPLETED;
         String code = null;
         try {
-            boolean published = scan(target, runId, feed, Scan.PUBLISHED, cutoff);
-            boolean updated = scan(target, runId, feed, Scan.UPDATED, cutoff);
-            boolean reconciled = target.lastFullScanAttemptAt().plus(RECONCILIATION_INTERVAL).isAfter(cutoff)
-                    || scan(target, runId, feed, Scan.RECONCILE, cutoff);
-            if (!published || !updated || !reconciled) {
-                outcome = Outcome.PARTIAL;
-                code = "PROVIDER_RESULT_LIMIT";
+            for (Scan query : Scan.values()) {
+                if (query == Scan.RECONCILE
+                        && target.lastFullScanAttemptAt().plus(RECONCILIATION_INTERVAL).isAfter(cutoff)) {
+                    continue;
+                }
+                try {
+                    if (!scan(target, runId, feed, query, cutoff) && outcome == Outcome.COMPLETED) {
+                        outcome = Outcome.PARTIAL;
+                        code = "PROVIDER_RESULT_LIMIT";
+                    }
+                } catch (RateLimited | RateLimitPaused | ProviderBlocked ex) {
+                    throw ex;
+                } catch (RuntimeException ex) {
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw ex;
+                    }
+                    if (outcome != Outcome.FAILED) {
+                        outcome = Outcome.FAILED;
+                        code = ex instanceof Unavailable ? "PROVIDER_UNAVAILABLE" : "SYNC_ERROR";
+                    }
+                    log.warn("Chapter synchronization query {} failed for manga {}, run {}",
+                            query, target.id(), runId, ex);
+                }
             }
         } catch (RateLimited ex) {
             outcome = Outcome.DEFERRED;

@@ -72,4 +72,4 @@ Para reproduzir a validação controlada, execute `mvn -B -ntp clean verify` com
 
 ## Créditos
 
-Os metadados da integração inicial são fornecidos pelo [MangaDex](https://mangadex.org/). A POC acompanha publicações por metadados autorizados e não oferece leitura de capítulos.
+Fonte dos metadados da integração inicial: [MangaDex](https://mangadex.org/). A POC acompanha publicações e não oferece leitura de capítulos. A publicação do beta com esses dados depende das condições registradas na [auditoria do MVP](docs/mvp/PROGRESS.md).

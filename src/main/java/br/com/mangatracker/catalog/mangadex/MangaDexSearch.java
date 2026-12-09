@@ -175,7 +175,7 @@ class MangaDexSearch implements MangaSearch, MangaMetadataSource, ChapterFeed {
                 && MediaType.TEXT_HTML.isCompatibleWith(headers.getContentType()))) {
             gate.block();
             log.warn("MangaDex access blocked, requests suspended until operator review");
-            throw new Unavailable("MangaDex access blocked");
+            throw new ProviderBlocked("MangaDex access blocked");
         }
         if (status.is5xxServerError()) {
             throw new TransientFailure("MangaDex responded with HTTP " + status.value(), null);

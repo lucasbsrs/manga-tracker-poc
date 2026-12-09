@@ -76,12 +76,14 @@ class ChapterSynchronizationTest {
         String secondId = UUID.randomUUID().toString();
         stubPage(path, "publishAt", since, 0, 2, publication(firstId, "1"));
         upstream.stubFor(query(path, "publishAt", since, 1).willReturn(aResponse().withStatus(503)));
+        stubPage(path, "updatedAt", since, 0, 0, "");
 
         sync.tick();
 
         assertThat(latestRun()).isEqualTo("FAILED");
         assertThat(checkpoint("PUBLISHED").nextOffset()).isEqualTo(1);
         assertThat(checkpoint("PUBLISHED").confirmed()).isNull();
+        assertThat(checkpoint("UPDATED").confirmed()).isEqualTo(clock.now);
         assertThat(publications()).isEqualTo(1L);
         Instant firstSeen = firstSeen(firstId);
         assertThat(metrics.get("tracker.sync.retries").counter().count()).isEqualTo(2);
@@ -92,7 +94,7 @@ class ChapterSynchronizationTest {
         clock.now = clock.now.plus(Duration.ofMinutes(15));
         stubPage(path, "publishAt", since, 0, 2, publication(firstId, "1"));
         stubPage(path, "publishAt", since, 1, 2, publication(secondId, "2"));
-        stubPage(path, "updatedAt", since, 0, 0, "");
+        stubPage(path, "updatedAt", "2025-04-01T11:00:00", 0, 0, "");
         sync.tick();
 
         assertThat(latestRun()).isEqualTo("COMPLETED");
@@ -115,6 +117,7 @@ class ChapterSynchronizationTest {
         sync.tick();
         assertThat(latestRun()).isEqualTo("DEFERRED");
         assertThat(checkpoint("PUBLISHED").confirmed()).isEqualTo(lastConfirmed);
+        assertThat(checkpoint("UPDATED").confirmed()).isEqualTo(lastConfirmed);
         assertThat(metrics.get("tracker.sync.rate.limited").counter().count()).isEqualTo(1);
         upstream.verify(1, getRequestedFor(urlPathEqualTo(path)));
     }

@@ -47,6 +47,7 @@ Os limites, filtros e a política de uso estão documentados nos [requisitos](RE
 - Compartilhar um limitador de duas requisições por segundo entre busca, metadados e sincronização. Enviar um `User-Agent` identificável e usar HTTPS com TLS 1.3.
 - Ao receber `429`, suspender as chamadas do provedor até o prazo informado por `Retry-After` ou `X-RateLimit-Retry-After`. Se ambos forem válidos, respeitar o prazo mais longo. Sem prazo válido, esperar 15 minutos. Registrar a pausa e manter o checkpoint confirmado.
 - Fazer no máximo três tentativas por página em caso de erro de transporte, incluindo timeout, ou resposta `5xx`, com esperas de 500 ms e 1 s e uso do mesmo limitador. Um `429` encerra a execução como `DEFERRED` e ativa a pausa no limitador em memória. Um `403` de bloqueio ou resposta de verificação suspende chamadas até revisão do operador. Respostas inválidas interrompem a consulta sem retry imediato.
+- Uma falha isolada deixa o marco confirmado da consulta em que ocorreu no último valor válido. As outras consultas da obra ainda podem concluir e confirmar seus próprios marcos, inclusive a reconciliação se estiver devida. A execução fica `FAILED` por falha de consulta e `DEFERRED` se houver pausa por limite, que tem precedência. Pausa por limite ou bloqueio do provedor interrompe as consultas restantes da obra e preserva páginas já confirmadas.
 
 ## API REST local
 
