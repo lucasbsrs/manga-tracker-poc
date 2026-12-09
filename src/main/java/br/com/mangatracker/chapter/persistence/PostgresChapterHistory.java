@@ -184,7 +184,8 @@ class PostgresChapterHistory implements ChapterHistory {
                     ORDER BY c.id LIMIT :limit OFFSET :offset
                 )
                 SELECT c.id AS chapter_id, c.volume, c.chapter_number, p.id, p.provider, p.external_id,
-                       p.title, p.translated_language, p.publish_at, p.updated_at, p.first_seen_at
+                       p.title, p.translated_language, p.publish_at, p.updated_at, p.first_seen_at,
+                       p.detection_delay_seconds
                 FROM chapter_page c JOIN chapter_publication p ON p.chapter_id = c.id
                 WHERE :language IS NULL OR p.translated_language = :language
                 ORDER BY c.id, p.id
@@ -205,7 +206,8 @@ class PostgresChapterHistory implements ChapterHistory {
             }
             chapter.publications().add(new Publication(rows.getLong("id"), rows.getString("provider"),
                     rows.getString("external_id"), rows.getString("title"), rows.getString("translated_language"),
-                    instant(rows, "publish_at"), instant(rows, "updated_at"), instant(rows, "first_seen_at")));
+                    instant(rows, "publish_at"), instant(rows, "updated_at"), instant(rows, "first_seen_at"),
+                    rows.getBigDecimal("detection_delay_seconds")));
         }
         return List.copyOf(chapters.values());
     }

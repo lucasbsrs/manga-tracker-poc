@@ -35,7 +35,7 @@ class ChapterSynchronizationPolicyTest {
         when(feed.provider()).thenReturn(target.provider());
         var store = mock(SyncStore.class);
         when(store.targets()).thenReturn(List.of(target));
-        when(store.startRun(1, now)).thenReturn(2L);
+        when(store.startRun(1, SyncStore.Trigger.SCHEDULED, now, now)).thenReturn(2L);
         when(store.startScan(eq(target), any(), eq(now), eq(Duration.ofHours(1)))).thenReturn(lowerBound);
         when(store.commitPage(eq(target), eq(2L), any(), anyList(), anyInt(), eq(now), eq(now)))
                 .thenReturn(new PageWrite(0, 0, 0, List.of()));
@@ -50,7 +50,8 @@ class ChapterSynchronizationPolicyTest {
         var lock = new ChapterImportLock();
         var metrics = new SimpleMeterRegistry();
         try {
-            var sync = new ChapterSynchronization(store, lock, List.of(feed), metrics, Clock.fixed(now, ZoneOffset.UTC));
+            var sync = new ChapterSynchronization(store, lock, List.of(feed), metrics,
+                    Clock.fixed(now, ZoneOffset.UTC), Runnable::run);
             // The constructor reads the provider code to register the feed.
             clearInvocations(feed);
             lock.acquire(1);

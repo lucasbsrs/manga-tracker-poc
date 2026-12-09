@@ -74,3 +74,21 @@ As **2 de 2** obras cadastradas nessa amostra rodaram nos dois ciclos, totalizan
 | Média | O ambiente Docker Desktop não validou a execução via Compose nesta rodada. | Repetir a subida com armazenamento saudável e verificar healthcheck e migrations usando a configuração oficial do projeto. |
 
 Os testes simulam a recuperação ao inserir um registro de execução interrompida e chamar novamente o sincronizador. Interrupção forçada no meio de uma transação, múltiplas réplicas, carga de produção e emissão de amostras inválidas no Actuator ficaram fora das execuções desta revisão.
+
+## Validação da entrega T05 · 9 de dezembro de 2026
+
+- `mvn -B -ntp clean verify` com PostgreSQL 17.12 do Compose na porta 5433 terminou com 23 testes, zero falhas, erros ou ignorados.
+- `ScheduledDetectionTest` usa PostgreSQL em esquema isolado, WireMock, relógio fixo e o agendador real com intervalo reduzido de 2 segundos. Após a carga histórica, o teste disponibiliza duas publicações novas em `pt-br`. A publicação válida tem `publishAt` em `2025-04-01T11:59:55Z`, `firstSeenAt` em `2025-04-01T12:00:00Z` e atraso REST de 5 segundos. A outra tem data ausente e atraso nulo.
+- O histórico REST mostra a execução `SCHEDULED` concluída, com duas páginas e duas inserções. Uma execução posterior confirma a releitura sem novas inserções. O Actuator registra uma amostra de atraso, total de 5 segundos e uma amostra inválida. A publicação da carga histórica continua com atraso nulo.
+- A observação real registrada acima continua inconclusiva para atraso. O teste controlado mede a diferença de timestamps com relógio fixo e cadência reduzida.
+
+## Observação com cadência padrão · 9 de dezembro de 2026
+
+A coleta foi de **14:34:49 a 14:49:52**, no horário de Brasília. O JAR rodou em uma instância local isolada na porta 18080, com PostgreSQL 17.12 do Compose e esquema `mangadex_observation_20261209`. O primeiro ciclo foi disparado 15 minutos após a inicialização.
+
+| Obra | ID local | Publicações após carga e após o ciclo | Último `publishAt` da carga, em UTC | Execução | Páginas | Inserções | Atualizações |
+| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| Blue Lock | 1 | 326 | `2026-12-08T03:04:50Z` | 1 | 2 | 0 | 0 |
+| One Piece | 2 | 1.018 | `2026-12-09T15:12:26Z` | 2 | 2 | 0 | 0 |
+
+O histórico REST confirmou as duas execuções `SCHEDULED` como `COMPLETED`. Blue Lock levou 12,298 segundos e One Piece levou 0,997 segundo. O PostgreSQL confirmou zero amostras persistidas de atraso e o endpoint da métrica respondeu HTTP 404. A janela, de um ciclo, ficou **inconclusiva para atraso real**, pois nenhuma publicação nova foi detectada.

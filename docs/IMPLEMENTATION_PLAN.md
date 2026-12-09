@@ -63,3 +63,16 @@ As tarefas seguem os [requisitos](REQUIREMENTS.md) e o [contrato de arquitetura]
 - A suíte completa passou novamente com 21 testes e zero falhas, erros ou testes ignorados. O JAR também foi exercitado com o agendador ativo, PostgreSQL isolado e dados controlados.
 - A verificação real de detalhe e feed da T01 foi exercitada com Blue Lock e One Piece. Ambas as cargas concluíram com 1.344 publicações no total e dois ciclos incrementais por obra. O Compose permanece pendente e o atraso em fonte real ficou inconclusivo na janela observada.
 - As evidências, a verificação com títulos reais, as limitações e a ordem proposta de trabalho estão no [relatório de validação](VALIDATION.md). A revisão não encerra os critérios ainda pendentes da T01, T04 e T05.
+
+### Validação do Compose e conclusão da T04 · 9 de dezembro de 2026
+
+- A pendência local da T01 foi resolvida com `POSTGRES_PORT=5433`, pois a porta 5432 estava ocupada por outro PostgreSQL no Windows. O Compose reportou o container saudável, o Flyway aplicou V1–V3 em banco vazio e o Actuator respondeu `UP`. A revisão anterior já havia validado busca, detalhe e feed reais.
+- O POST `/api/mangas/{id}/sync` aceita execução incremental manual e retorna `202`. O agendador e o POST usam o mesmo worker e bloqueio por obra. O pedido fica em memória até iniciar, quando a execução é persistida com gatilho `MANUAL`.
+- A T04 foi validada com `mvn -B -ntp clean verify`, Java 21 e PostgreSQL do Compose na porta 5433. Foram 22 testes, sem falhas, erros ou ignorados. O novo teste cobriu aceitação assíncrona, ID inválido, obra inexistente, conflito com a carga histórica, pedido duplicado, exclusão com o agendador e registro do gatilho manual ao iniciar.
+- A próxima tarefa é a T05. Faltam a consulta REST do histórico e a exposição do atraso por publicação. A coleta real registrada ainda é inconclusiva para o atraso de detecção.
+
+### Conclusão da T05 · 9 de dezembro de 2026
+
+- A API expõe o histórico paginado em `GET /api/mangas/{id}/sync-runs` e o atraso persistido como `detectionDelaySeconds` nas consultas de capítulos. O README documenta as operações e o comando de validação.
+- `mvn -B -ntp clean verify` passou com 23 testes no PostgreSQL do Compose. O cenário com WireMock e agendador real verificou o atraso de 5 segundos, a amostra inválida, a exclusão da carga histórica, o histórico REST e a releitura sem contagem duplicada.
+- A observação anterior de Blue Lock e One Piece cumpre o registro da janela real. O resultado para atraso permanece inconclusivo porque não houve nova publicação na janela. As evidências estão no [relatório de validação](VALIDATION.md).

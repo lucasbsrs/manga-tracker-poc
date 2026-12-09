@@ -1,0 +1,60 @@
+package br.com.mangatracker.sync.web;
+
+import br.com.mangatracker.catalog.ImportManga.NotFound;
+import br.com.mangatracker.catalog.MangaSearch.Unavailable;
+import br.com.mangatracker.sync.ChapterSynchronization;
+import br.com.mangatracker.sync.SyncStore.Run;
+import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+@RestController
+class ChapterSynchronizationController {
+    private final ChapterSynchronization synchronization;
+
+    ChapterSynchronizationController(ChapterSynchronization synchronization) {
+        this.synchronization = synchronization;
+    }
+
+    @PostMapping("/api/mangas/{mangaId}/sync")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    void request(@PathVariable long mangaId) {
+        requirePositive(mangaId);
+        try {
+            synchronization.request(mangaId);
+        } catch (ChapterSynchronization.AlreadyRunning ex) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Chapter operation already queued or running", ex);
+        } catch (Unavailable ex) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(), ex);
+        }
+    }
+
+    @GetMapping("/api/mangas/{mangaId}/sync-runs")
+    RunPage history(@PathVariable long mangaId, @RequestParam(defaultValue = "20") int limit,
+                    @RequestParam(defaultValue = "0") int offset) {
+        requirePositive(mangaId);
+        if (limit < 1 || limit > 100 || offset < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid pagination");
+        }
+        return new RunPage(synchronization.history(mangaId, limit, offset), limit, offset);
+    }
+
+    @ExceptionHandler(NotFound.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    void notFound() {}
+
+    private static void requirePositive(long mangaId) {
+        if (mangaId <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Manga ID must be positive");
+        }
+    }
+
+    record RunPage(List<Run> data, int limit, int offset) {}
+}

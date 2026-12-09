@@ -9,7 +9,9 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,24 +25,53 @@ class PostgresSyncStore implements SyncStore {
         this.chapters = chapters;
     }
 
-    @Override
-    public List<Target> targets() {
-        return jdbc.sql("""
+    private static final String TARGETS = """
                 SELECT m.id, m.provider, m.external_id, m.tracking_started_at,
                        GREATEST(m.tracking_started_at, (
                            SELECT max(CASE WHEN c.query_type = 'RECONCILE' THEN c.window_end ELSE c.completed_at END)
                            FROM sync_checkpoint c
                            WHERE c.manga_id = m.id AND c.query_type IN ('HISTORY', 'RECONCILE')
                        )) AS last_full_scan_at
-                FROM manga m ORDER BY m.id
-                """).query((row, index) -> new Target(row.getLong("id"), row.getString("provider"),
+                FROM manga m
+                """;
+    private static final RowMapper<Target> TARGET_MAPPER =
+            (row, index) -> new Target(row.getLong("id"), row.getString("provider"),
                 row.getString("external_id"), row.getObject("tracking_started_at", OffsetDateTime.class).toInstant(),
-                row.getObject("last_full_scan_at", OffsetDateTime.class).toInstant())).list();
+                row.getObject("last_full_scan_at", OffsetDateTime.class).toInstant());
+
+    @Override
+    public List<Target> targets() {
+        return jdbc.sql(TARGETS + " ORDER BY m.id").query(TARGET_MAPPER).list();
+    }
+
+    @Override
+    public Optional<Target> target(long mangaId) {
+        return jdbc.sql(TARGETS + " WHERE m.id = :id").param("id", mangaId).query(TARGET_MAPPER).optional();
+    }
+
+    @Override
+    public List<Run> runs(long mangaId, int limit, int offset) {
+        return jdbc.sql("""
+                SELECT id, trigger_type, sync_type, status, requested_at, started_at, finished_at,
+                       pages_processed, publications_inserted, publications_updated, result_code
+                FROM sync_run WHERE manga_id = :id
+                ORDER BY started_at DESC NULLS FIRST, id DESC LIMIT :limit OFFSET :offset
+                """).param("id", mangaId).param("limit", limit).param("offset", offset)
+                .query((row, index) -> {
+                    var started = row.getObject("started_at", OffsetDateTime.class);
+                    var finished = row.getObject("finished_at", OffsetDateTime.class);
+                    return new Run(row.getLong("id"), row.getString("trigger_type"), row.getString("sync_type"),
+                            row.getString("status"), row.getObject("requested_at", OffsetDateTime.class).toInstant(),
+                            started == null ? null : started.toInstant(), finished == null ? null : finished.toInstant(),
+                            started == null || finished == null ? null : Duration.between(started, finished).toMillis(),
+                            row.getInt("pages_processed"), row.getInt("publications_inserted"),
+                            row.getInt("publications_updated"), row.getString("result_code"));
+                }).list();
     }
 
     @Override
     @Transactional
-    public long startRun(long mangaId, Instant startedAt) {
+    public long startRun(long mangaId, Trigger trigger, Instant requestedAt, Instant startedAt) {
         // The POC runs one scheduler instance. Under the per-manga lock, any older open run was interrupted.
         jdbc.sql("""
                 UPDATE sync_run SET status = 'FAILED', result_code = 'INTERRUPTED',
@@ -49,8 +80,9 @@ class PostgresSyncStore implements SyncStore {
                 """).param("manga", mangaId).param("now", utc(startedAt)).update();
         return jdbc.sql("""
                 INSERT INTO sync_run (manga_id, trigger_type, sync_type, status, requested_at, started_at)
-                VALUES (:manga, 'SCHEDULED', 'INCREMENTAL', 'RUNNING', :now, :now) RETURNING id
-                """).param("manga", mangaId).param("now", utc(startedAt)).query(Long.class).single();
+                VALUES (:manga, :trigger, 'INCREMENTAL', 'RUNNING', :requested, :now) RETURNING id
+                """).param("manga", mangaId).param("trigger", trigger.name()).param("requested", utc(requestedAt))
+                .param("now", utc(startedAt)).query(Long.class).single();
     }
 
     @Override

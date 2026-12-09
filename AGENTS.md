@@ -61,3 +61,25 @@ Antes de implementar qualquer funcionalidade, consulte:
 - Não utilizar serviços AWS inicialmente.
 - Não armazenar imagens ou páginas dos capítulos.
 - Trabalhar somente com metadados autorizados.
+
+
+## Diretrizes de infraestrutura e custos
+
+- Priorizar soluções gratuitas e open source.
+- Manter o custo operacional inicial abaixo de R$ 50/mês.
+- Utilizar arquitetura de monólito modular.
+- Utilizar Docker Compose para desenvolvimento e produção.
+- Evitar microsserviços prematuros.
+- Evitar serviços cloud gerenciados pagos inicialmente.
+- Utilizar PostgreSQL como banco principal.
+- Utilizar PostgreSQL para pesquisa e jobs persistidos.
+- Utilizar Caffeine para cache local.
+- Utilizar Spring Scheduler para tarefas agendadas.
+- Priorizar frontend Angular estático.
+- Importar mangás sob demanda quando possível.
+- Minimizar requisições às APIs externas.
+- Respeitar licenciamento e limites dos providers.
+- Implementar backups externos e testes de restauração.
+- Documentar o impacto financeiro de novas dependências.
+- Não adicionar serviços pagos sem aprovação.
+- Escalar infraestrutura somente mediante métricas reais.

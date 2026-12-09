@@ -58,13 +58,15 @@ Os limites, filtros e a política de uso estão documentados nos [requisitos](RE
 | `POST /api/mangas/{id}/chapters/import` | Executa a carga histórica manual e retorna `status` e `processedEntries`. |
 | `GET /api/mangas/{id}/chapters` | Lista paginada de capítulos e suas publicações. O filtro opcional `language` mantém capítulos com publicações naquele idioma e inclui somente as publicações correspondentes. |
 | `GET /api/mangas/{id}/chapters/{chapterId}` | Consulta o capítulo pelo ID interno dentro da obra. Aceita o mesmo filtro opcional de idioma. |
-| `POST /api/mangas/{id}/sync` | Gatilho incremental assíncrono previsto. |
-| `GET /api/mangas/{id}/sync-runs` | Consulta REST do histórico prevista na T05. |
+| `POST /api/mangas/{id}/sync` | Enfileira uma sincronização incremental da obra e retorna `202` sem corpo. Retorna `409` se a obra já estiver reservada para carga histórica ou sincronização, ou `503` se o worker ou o adapter estiver indisponível. |
+| `GET /api/mangas/{id}/sync-runs` | Histórico paginado por obra, com execuções mais recentes primeiro. Retorna ID, gatilho, tipo, estado, horários, duração em milissegundos, contagens e código de resultado. Uma execução em andamento tem duração e término nulos. |
 
 As listagens usam `limit` e `offset`, com padrão 20 e máximo 100 por página. Entradas inválidas retornam `400`, obras ou provedores inexistentes retornam `404` e indisponibilidade do provedor em uma operação REST síncrona retorna `503`.
+
+O POST e o agendador usam o mesmo worker e o mesmo bloqueio por obra. O pedido manual reserva a obra desde a entrada na fila e grava o gatilho `MANUAL` em `sync_run` quando a execução começa. A fila fica em memória. Pedidos que ainda estiverem na fila são descartados se o processo reiniciar.
 
 ## Observabilidade
 
 O Actuator expõe contagens de execuções, páginas confirmadas, inserções, atualizações, retries, respostas `429` e amostras de atraso inválidas, além da duração das execuções e do histograma do atraso. As dimensões são provedor e resultado, quando aplicável. Os logs registram a obra e o ID da execução, e o detalhamento fica em `sync_run`.
 
-Para publicações inseridas pelo sincronizador com `publishAt` igual ou posterior ao início do rastreamento, o atraso é calculado uma vez como `firstSeenAt - publishAt` e persistido em segundos. A exposição desse valor na consulta de publicações fica na T05. Amostras sem data de publicação ou com diferença negativa ficam fora do histograma, assim como releituras e importações históricas manuais.
+Para publicações inseridas pelo sincronizador com `publishAt` igual ou posterior ao início do rastreamento, o atraso é calculado uma vez como `firstSeenAt - publishAt` e persistido em segundos. As consultas de capítulos retornam esse valor em `detectionDelaySeconds`, com `null` quando não há amostra persistida. Amostras sem data de publicação ou com diferença negativa ficam fora do histograma, assim como releituras e importações históricas manuais.

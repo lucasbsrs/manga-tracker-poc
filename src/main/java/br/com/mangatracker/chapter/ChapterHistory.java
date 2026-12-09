@@ -1,5 +1,6 @@
 package br.com.mangatracker.chapter;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
@@ -23,7 +24,7 @@ public interface ChapterHistory {
     record Chapter(long id, String volume, String number, List<Publication> publications) {}
 
     record Publication(long id, String provider, String externalId, String title, String language,
-                       Instant publishAt, Instant updatedAt, Instant firstSeenAt) {}
+                       Instant publishAt, Instant updatedAt, Instant firstSeenAt, BigDecimal detectionDelaySeconds) {}
 
     record PageWrite(int inserted, int updated, int invalidDelays, List<Double> detectionDelays) {}
 }

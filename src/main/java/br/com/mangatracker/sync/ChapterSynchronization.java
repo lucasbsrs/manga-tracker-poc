@@ -1,6 +1,7 @@
 package br.com.mangatracker.sync;
 
 import br.com.mangatracker.catalog.MangaSearch.Unavailable;
+import br.com.mangatracker.catalog.ImportManga.NotFound;
 import br.com.mangatracker.chapter.ChapterFeed;
 import br.com.mangatracker.chapter.ChapterFeed.Change;
 import br.com.mangatracker.chapter.ChapterFeed.RateLimitPaused;
@@ -9,8 +10,10 @@ import br.com.mangatracker.chapter.ChapterFeed.TransientFailure;
 import br.com.mangatracker.chapter.ChapterImportLock;
 import br.com.mangatracker.chapter.ChapterHistory.PageWrite;
 import br.com.mangatracker.sync.SyncStore.Outcome;
+import br.com.mangatracker.sync.SyncStore.Run;
 import br.com.mangatracker.sync.SyncStore.Scan;
 import br.com.mangatracker.sync.SyncStore.Target;
+import br.com.mangatracker.sync.SyncStore.Trigger;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Timer;
@@ -20,11 +23,14 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.core.task.TaskExecutor;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -41,37 +47,67 @@ public class ChapterSynchronization {
     private final Map<String, ChapterFeed> feeds;
     private final MeterRegistry metrics;
     private final Clock clock;
+    private final TaskExecutor worker;
 
     public ChapterSynchronization(SyncStore store, ChapterImportLock lock, List<ChapterFeed> feeds,
-                                  MeterRegistry metrics, Clock clock) {
+                                  MeterRegistry metrics, Clock clock,
+                                  @Qualifier("chapterSyncScheduler") TaskExecutor worker) {
         this.store = store;
         this.lock = lock;
         this.feeds = feeds.stream().collect(Collectors.toUnmodifiableMap(ChapterFeed::provider, Function.identity()));
         this.metrics = metrics;
         this.clock = clock;
+        this.worker = worker;
     }
 
     @Scheduled(fixedRateString = "${tracker.sync.interval:PT15M}",
-            initialDelayString = "${tracker.sync.initial-delay:PT15M}")
+            initialDelayString = "${tracker.sync.initial-delay:PT15M}", scheduler = "chapterSyncScheduler")
     public void tick() {
         for (var target : store.targets()) {
             var feed = feeds.get(target.provider());
             if (feed == null || !lock.acquire(target.id())) {
                 continue;
             }
-            try {
-                synchronize(target, feed);
-            } catch (RuntimeException ex) {
-                log.error("Unable to record chapter synchronization for manga {}", target.id(), ex);
-            } finally {
-                lock.release(target.id());
-            }
+            runLocked(target, feed, Trigger.SCHEDULED, null);
         }
     }
 
-    private void synchronize(Target target, ChapterFeed feed) {
+    public void request(long mangaId) {
+        var target = store.target(mangaId).orElseThrow(NotFound::new);
+        var feed = feeds.get(target.provider());
+        if (feed == null) {
+            throw new Unavailable("Chapter provider unavailable");
+        }
+        Instant requestedAt = clock.instant();
+        if (!lock.acquire(mangaId)) {
+            throw new AlreadyRunning();
+        }
+        try {
+            worker.execute(() -> runLocked(target, feed, Trigger.MANUAL, requestedAt));
+        } catch (RejectedExecutionException ex) {
+            lock.release(mangaId);
+            throw new Unavailable("Synchronization worker unavailable", ex);
+        }
+    }
+
+    public List<Run> history(long mangaId, int limit, int offset) {
+        store.target(mangaId).orElseThrow(NotFound::new);
+        return store.runs(mangaId, limit, offset);
+    }
+
+    private void runLocked(Target target, ChapterFeed feed, Trigger trigger, Instant requestedAt) {
+        try {
+            synchronize(target, feed, trigger, requestedAt);
+        } catch (RuntimeException ex) {
+            log.error("Unable to record chapter synchronization for manga {}", target.id(), ex);
+        } finally {
+            lock.release(target.id());
+        }
+    }
+
+    private void synchronize(Target target, ChapterFeed feed, Trigger trigger, Instant requestedAt) {
         Instant cutoff = clock.instant();
-        long runId = store.startRun(target.id(), cutoff);
+        long runId = store.startRun(target.id(), trigger, requestedAt == null ? cutoff : requestedAt, cutoff);
         var timer = Timer.start(metrics);
         Outcome outcome = Outcome.COMPLETED;
         String code = null;
@@ -102,6 +138,8 @@ public class ChapterSynchronization {
         metrics.counter("tracker.sync.runs", "provider", target.provider(), "outcome", outcome.name()).increment();
         log.info("Chapter synchronization {} for manga {}, run {}", outcome, target.id(), runId);
     }
+
+    public static class AlreadyRunning extends RuntimeException {}
 
     private boolean scan(Target target, long runId, ChapterFeed feed, Scan scan, Instant cutoff) {
         Instant start = store.startScan(target, scan, cutoff, OVERLAP);
