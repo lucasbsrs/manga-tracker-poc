@@ -70,3 +70,9 @@ Desenvolvimento local sem hospedagem paga. Beta: teto R$50/mês total recorrente
 `GET /api/me/notifications` lista notificações da conta com `page`, `size` e `unreadOnly`. `PUT /api/me/notifications/{id}/read` registra a leitura de forma idempotente. A exportação da conta inclui as notificações, que são removidas com a conta.
 
 A notificação é gravada na transação da publicação para quem já seguia a obra na data do lançamento e prefere o idioma. A chave única usa conta, capítulo, idioma e tipo. Importações históricas, reprocessamentos e correções de publicações existentes ficam fora da geração de alertas. V13 não cria notificações retroativas. Web Push permanece adiado.
+
+## Frontend
+
+O workspace Angular em `frontend/` usa URLs relativas sob `/api`. O proxy de desenvolvimento e o Caddy mantêm a mesma origem para sessão e API. O Caddy serve o build estático com fallback para as rotas do Angular. A guarda de navegação consulta `GET /api/me`; o Spring Security aplica a autorização. Cada mutação obtém o CSRF corrente pela API. Nenhum token de sessão é salvo pelo Angular.
+
+Feed, busca, biblioteca, detalhes e perfil apresentam estados de carregamento, erro e vazio. A obra exibe o estado da importação e a cobertura observada. [Execução e testes do frontend](../../frontend/README.md)

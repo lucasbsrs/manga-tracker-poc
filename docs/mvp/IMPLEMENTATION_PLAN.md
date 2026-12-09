@@ -42,12 +42,12 @@ Aceite: dois usuários seguem mesma obra sem duplicar catálogo/job; falha exter
 Aceite: marcar/desmarcar, isolamento entre contas, capítulos fracionários e extras, tradução posterior, correção de número, histórico sem alertas falsos.
 
 ## M5 — Angular (P0; depende contratos M2–M4)
-Os contratos de M2–M4 foram implementados e validados no backend. M5.1 é a próxima tarefa de implementação e aguarda aprovação.
+Frontend e integração com o backend validados. [Resultados de M5](PROGRESS.md#m5--frontend-angular)
 
-- [ ] M5.1 Criar frontend/ sem mover backend existente; Angular estável compatível com Node LTS, lockfile; proxy dev /api para localhost; build estático servido pelo Caddy na mesma origem da API.
-- [ ] M5.2 Login, convite, navegação, dashboard/feed, busca, detalhes, biblioteca, perfil. Estados loading/empty/error/partial; layout mobile-first, teclado, contraste e labels acessíveis.
-- [ ] M5.3 Ações de progresso, filtros, paginação, proteção de rotas apenas como UX (backend autoriza); sem tokens em localStorage.
-- [ ] M5.4 Testes unitários e fluxo E2E: convite -> login -> buscar -> seguir -> histórico -> marcar -> feed -> logout.
+- [x] M5.1 Criar frontend/ sem mover backend existente; Angular estável compatível com Node LTS, lockfile; proxy dev /api para localhost; build estático servido pelo Caddy na mesma origem da API.
+- [x] M5.2 Login, convite, navegação, dashboard/feed, busca, detalhes, biblioteca, perfil. Estados loading/empty/error/partial; layout mobile-first, teclado, contraste e labels acessíveis.
+- [x] M5.3 Ações de progresso, filtros, paginação, proteção de rotas apenas como UX (backend autoriza); sem tokens em localStorage.
+- [x] M5.4 Testes unitários e fluxo E2E: convite -> login -> buscar -> seguir -> histórico -> marcar -> feed -> logout.
 Aceite: build reproduzível, fluxo completo desktop e celular, erros de provider tratados sem perder dados.
 
 ## M6 — Operação e deploy econômico (P0; depende M1–M5)

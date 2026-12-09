@@ -238,3 +238,16 @@ M5.1 aguarda uma decisão para antecipar a infraestrutura Angular e Caddy como e
 **Concluída.** V13 grava a notificação na mesma transação que insere a publicação elegível. O usuário recebe um alerta por capítulo, idioma e tipo de evento, conforme o seguimento e suas preferências. A caixa de notificações é paginada, permite filtrar por não lidas e integra a exportação de dados da conta. A carga histórica não gera alertas. Web Push permanece adiado.
 
 `mvn -B -ntp clean verify` em `manga_tracker_m44`, porta 55439, passou com **43 testes**, zero falhas, erros ou ignorados, em 2 min 8 s. A integração verificou rollback de publicação e notificação, carga histórica, reprocessamento, deduplicação de versões, nova tradução, preferências, isolamento entre contas, leitura idempotente e exportação. Custo adicional de R$ 0. Preserve V13 em rollback da aplicação. M2–M4 validados. M5 aguarda aprovação.
+
+## M5 · Frontend Angular
+
+**M5.1–M5.4 concluídas em 9 de dezembro de 2026.** O workspace `frontend/` usa Angular 22.3, Node 24.18.1 e lockfile npm. O backend continua na raiz. O proxy Angular encaminha `/api` em desenvolvimento e o Caddy 2.11.9 serve o build e encaminha as chamadas à API na mesma origem. A configuração também resolve URLs internas do Angular após recarregar a página.
+
+A interface inclui convite, login, feed, busca local e externa, biblioteca, detalhes com cobertura histórica e perfil. O progresso pode ser alterado no feed e nos detalhes. A reversão nos detalhes está disponível para as marcas feitas na visita atual. Filtros e paginação usam os contratos existentes. O cookie de sessão permanece no navegador e as mutações usam o token CSRF corrente. O frontend não persiste tokens.
+
+- `npm ci` instalou pelo lockfile. `npm run build` gerou um bundle inicial de **353,08 kB**, com transferência estimada de **91,79 kB**.
+- `npm test -- --watch=false` passou com **6 testes**. A suíte cobre o CSRF, parâmetros de busca, mensagens de erro, paginação e a preservação dos capítulos conhecidos quando a cobertura é parcial.
+- `npm run e2e` passou em **desktop e celular emulado**, tanto via proxy Angular (15,3 s) quanto via Caddy (13,1 s). O fluxo usou Spring Boot, PostgreSQL 17 isolado e fonte simulada. Validou teclado, proteção de navegação, convite, cookie, busca, seguimento, histórico, leitura, filtros, atualização de perfil, falha externa sem perda da biblioteca, novo lançamento e logout com resposta 401 para a sessão encerrada.
+- `mvn -B -ntp clean verify` passou com **43 testes**, zero falhas, erros ou ignorados, em 2 min 12 s, no banco `manga_tracker_m5_verify_retry`, porta 55441. A execução anterior esbarrou na remoção de `replacement.log` pelo teste de reinício no Windows. A reexecução limpa completou com sucesso.
+
+Custo adicional de R$ 0. Nenhuma migration nova. Em rollback, basta voltar ao build anterior do frontend. A operação de produção fica para M6. [Execução e testes](../../frontend/README.md)

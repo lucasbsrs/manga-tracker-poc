@@ -1,0 +1,78 @@
+@if (request.busy()) { <p role="status">Carregando obra…</p> }
+@if (request.error()) { <p role="alert">{{ request.error() }}</p> }
+@if (action.error()) { <p role="alert">{{ action.error() }}</p> }
+@if (manga; as work) {
+  <header class="page-heading">
+    <h1>{{ title(work.title) }}</h1>
+    <p class="muted">Metadados de {{ work.provider }} · Idioma original: {{ work.originalLanguage || 'desconhecido' }}</p>
+  </header>
+  <section class="panel stack" aria-labelledby="historico">
+    <h2 id="historico">Histórico</h2>
+    <p role="status">{{ historyLabels[job?.status || work.chapterHistoryStatus] || work.chapterHistoryStatus }}</p>
+    @if (job?.status === 'PARTIAL' || work.chapterHistoryStatus === 'PARTIAL') {
+      <p>Os capítulos já importados continuam disponíveis. A fonte pode ter outros capítulos.</p>
+    }
+    @if (job?.status === 'FAILED') {
+      <p>O histórico ainda está incompleto. A obra continua na sua biblioteca.</p>
+    }
+    @if (job?.status === 'FAILED' || job?.status === 'PARTIAL') {
+      <button type="button" [disabled]="action.busy()" (click)="retry()">Solicitar nova tentativa</button>
+    }
+    <p>{{ work.coverage.knownChapters }} capítulos conhecidos · {{ work.coverage.publications }} publicações</p>
+    <p>Total oficial: {{ work.coverage.officialTotal ?? 'desconhecido' }}</p>
+    @if (work.coverage.languages.length) {
+      <ul class="coverage">
+        @for (item of work.coverage.languages; track item.language) {
+          <li>{{ item.language }} · {{ item.knownChapters }} capítulos</li>
+        }
+      </ul>
+    }
+    @if (entry; as followed) {
+      <div class="filters">
+        <label>Status na biblioteca <select [ngModel]="followed.status" (ngModelChange)="update($event)"
+            [disabled]="action.busy()">
+          @for (option of statuses; track option[0]) { <option [value]="option[0]">{{ option[1] }}</option> }
+        </select></label>
+        <button type="button" [disabled]="request.busy() || action.busy()" (click)="refresh()">Atualizar histórico</button>
+        <button type="button" [disabled]="action.busy()" (click)="unfollow()">Deixar de seguir</button>
+      </div>
+    } @else {
+      <button class="primary" type="button" [disabled]="request.busy() || action.busy()" (click)="follow()">Seguir</button>
+    }
+  </section>
+  @if (entry) {
+    <section class="panel stack" aria-labelledby="pendentes">
+      <h2 id="pendentes">Capítulos pendentes</h2>
+      <form class="filters" (ngSubmit)="filter()">
+        <label>Idioma <input name="language" [(ngModel)]="language" placeholder="Ex.: pt-br" maxlength="12"></label>
+        <button [disabled]="reading.busy() || action.busy()">Filtrar</button>
+      </form>
+      @if (reading.busy()) { <p role="status">Carregando capítulos…</p> }
+      @if (reading.error()) { <p role="alert">{{ reading.error() }}</p> }
+      @if (pending; as chapters) {
+        <p>{{ chapters.language }} · {{ chapters.pendingChapters }} pendentes de {{ chapters.knownChapters }} conhecidos · {{ chapters.readChapters }} lidos</p>
+        @if (!chapters.data.length) { <p>Nenhum capítulo pendente neste idioma.</p> }
+        <ul class="cards">
+          @for (chapter of chapters.data; track chapter.chapterId) {
+            <li class="list-row">
+              <span>{{ chapter.number ? 'Capítulo ' + chapter.number : 'Extra' }}{{ chapter.volume ? ' · Volume ' + chapter.volume : '' }}</span>
+              <button type="button" [disabled]="action.busy() || reading.busy()" (click)="mark(chapter, true)">Marcar como lido</button>
+            </li>
+          }
+        </ul>
+        <app-pager [page]="page" [hasMore]="(page + 1) * size < chapters.pendingChapters"
+          [busy]="reading.busy() || action.busy()" (change)="loadPending($event)" />
+      }
+      @if (undo.length) {
+        <ul class="cards">
+          @for (chapter of undo; track chapter.chapterId) {
+            <li class="list-row">
+              <span>{{ chapter.number ? 'Capítulo ' + chapter.number : 'Extra' }} · Lido nesta visita</span>
+              <button type="button" [disabled]="action.busy() || reading.busy()" (click)="mark(chapter, false)">Desmarcar leitura</button>
+            </li>
+          }
+        </ul>
+      }
+    </section>
+  }
+}

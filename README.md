@@ -21,6 +21,8 @@ mvn verify
 mvn spring-boot:run
 ```
 
+O frontend do MVP roda a partir de `frontend/` com Node e Angular. O guia descreve o proxy local, o build estático e os testes de navegador. [Guia do frontend](frontend/README.md)
+
 Consulte `http://127.0.0.1:8080/actuator/health` para verificar a inicialização e a conexão com o banco. As migrations são aplicadas durante a inicialização. Execute os testes de integração apontando para um PostgreSQL dedicado a testes. Os padrões locais de banco, usuário e senha são `manga_tracker` e a porta padrão é `5432`. Para sobrescrevê-los, use `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` e `POSTGRES_PORT` no ambiente do terminal.
 
 ## Buscar no MangaDex
