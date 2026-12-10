@@ -24,6 +24,9 @@ import { Api, RequestState } from './api';
     <main id="conteudo" tabindex="-1">
       @if (request.error()) { <p role="alert">{{ request.error() }}</p> }
       <router-outlet />
+      @if (api.profile()) {
+        <footer class="muted source-credit">Metadados fornecidos pelo <a href="https://mangadex.org/">MangaDex</a>.</footer>
+      }
     </main>
   `,
 })

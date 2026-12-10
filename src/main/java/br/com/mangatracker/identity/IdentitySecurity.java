@@ -73,7 +73,7 @@ class IdentitySecurity {
                                 && "GET".equals(request.getMethod()) && "/actuator/health".equals(request.getRequestURI()))
                         .permitAll()
                         .requestMatchers("/api/admin/**", "/actuator", "/actuator/**",
-                                "/api/mangas/*/sync", "/api/mangas/*/sync-runs", "/api/mangas/*/tracking",
+                                "/api/mangas/*/sync", "/api/mangas/*/sync-runs", "/api/mangas/*/sync-runs/*", "/api/mangas/*/tracking",
                                 "/api/mangas/*/chapters/import").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/mangas").hasRole("ADMIN")
                         .anyRequest().authenticated())

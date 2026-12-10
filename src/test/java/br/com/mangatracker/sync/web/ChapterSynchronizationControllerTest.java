@@ -28,6 +28,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
 class ChapterSynchronizationControllerTest {
     @Test
@@ -38,7 +40,7 @@ class ChapterSynchronizationControllerTest {
         var feed = mock(ChapterFeed.class);
         when(store.dueTargets(now)).thenReturn(List.of(target));
         when(store.target(1)).thenReturn(Optional.of(target));
-        when(store.enqueue(1, now)).thenReturn(true);
+        when(store.enqueue(1, now)).thenReturn(Optional.of(2L));
         when(store.startRun(1, Trigger.MANUAL, now, now)).thenReturn(2L);
         var since = now.minus(Duration.ofHours(1));
         when(store.startScan(eq(target), any(), eq(now), eq(Duration.ofHours(1)))).thenReturn(since);
@@ -60,7 +62,9 @@ class ChapterSynchronizationControllerTest {
             assertThat(lock.acquire(1)).isTrue();
             mvc.perform(post("/api/mangas/1/sync")).andExpect(status().isConflict());
             lock.release(1);
-            mvc.perform(post("/api/mangas/1/sync")).andExpect(status().isAccepted());
+            mvc.perform(post("/api/mangas/1/sync")).andExpect(status().isAccepted())
+                    .andExpect(header().string("Location", "/api/mangas/1/sync-runs/2"))
+                    .andExpect(jsonPath("$.runId").value(2));
             mvc.perform(post("/api/mangas/1/sync")).andExpect(status().isConflict());
             sync.tick();
             assertThat(queue).hasSize(1);

@@ -80,3 +80,7 @@ Feed, busca, biblioteca, detalhes e perfil apresentam estados de carregamento, e
 ## Operação
 
 O Compose de produção mantém um backend com scheduler único, PostgreSQL em rede privada e Caddy como entrada HTTPS. O Actuator usa loopback no contêiner do backend. Imagens versionadas, healthchecks e o backup criptografado externo suportam deploy e recuperação. [Operação e restauração](OPERATIONS.md) · [Orçamento](BUDGET.md)
+
+## Consulta de uma sincronização solicitada
+
+`POST /api/mangas/{id}/sync` retorna `202` com `runId`, `statusUrl` e o mesmo caminho no cabeçalho `Location`. O administrador acompanha a execução pelo caminho retornado, inclusive enquanto ela estiver na fila. Se um processo cair após iniciar a execução, o ID original registra `FAILED` com `INTERRUPTED` e a retomada aparece como nova execução no histórico.

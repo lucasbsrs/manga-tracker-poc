@@ -279,3 +279,13 @@ As amostras ficaram próximas de 253 MiB no backend, 21 MiB no Caddy e 85 MiB no
 ## M6.5 · Orçamento
 
 Comparados VPS mensais e anuais, domínio .br e CPU ARM no nível gratuito. O usuário aprovou manter a operação local, com **R$ 0 de custo adicional contratado**. A escolha de hospedagem externa ficou condicionada à confirmação de renovação, disponibilidade e destino de backup dentro do teto. [Cotações e condições](BUDGET.md)
+
+## M1.7 · Leituras durante a sincronização e acompanhamento de execução
+
+A resposta 202 inclui o ID e a URL administrativa da execução. Com 3,5 s de atraso no feed controlado, as consultas de capítulos e feed pessoal responderam em 10 ms e 7 ms durante a execução no ensaio final. A nova publicação ficou visível em ambas após a conclusão. O cenário controlado não reproduziu os timeouts originais. A causa no ambiente original continua indeterminada. A regressão Maven final passou com 44 testes no PostgreSQL isolado.
+
+## M5.5–M5.6 · Recuperação da busca e cobertura por idioma
+
+Em 10 de dezembro de 2026, passaram 9 testes Angular, o build de produção e as jornadas Playwright de desktop e celular. Os testes Angular cobrem 503 com e sem Retry-After, incluindo prazo em segundos e data HTTP. No navegador, o 503 simulado ofereceu acesso à biblioteca e a obra continuou lá. Um filtro em idioma sem publicações exibiu a ausência de capítulos conhecidos e o total oficial desconhecido separadamente.
+
+Na revalidação conjunta de M1.7, M5.5 e M5.6, `mvn verify` passou com 44 testes em PostgreSQL 18.6 isolado, sem falhas, erros ou testes ignorados. Os 9 testes Angular e o build de produção também passaram.
