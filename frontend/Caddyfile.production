@@ -1,0 +1,29 @@
+{
+	admin off
+}
+
+http://:2018 {
+	bind 127.0.0.1
+	handle /healthz {
+		respond "ok" 200
+	}
+}
+
+{$MANGA_DOMAIN} {
+	{$MANGA_TLS_DIRECTIVE}
+
+	@management path /actuator /actuator/*
+	handle @management {
+		respond 404
+	}
+
+	handle /api/* {
+		reverse_proxy backend:8080
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

@@ -58,7 +58,8 @@ class IdentitySecurity {
     SecurityFilterChain identityChain(HttpSecurity http, HttpSessionCsrfTokenRepository csrfTokens,
                                       HttpSessionSecurityContextRepository sessionContexts, Accounts accounts,
                                       @Value("${tracker.identity.login-per-minute:10}") int loginLimit,
-                                      @Value("${tracker.identity.search-per-minute:30}") int searchLimit) throws Exception {
+                                      @Value("${tracker.identity.search-per-minute:30}") int searchLimit,
+                                      @Value("${management.server.port:0}") int managementPort) throws Exception {
         return http.csrf(csrf -> csrf.csrfTokenRepository(csrfTokens))
                 .securityContext(context -> context.securityContextRepository(sessionContexts))
                 .requestCache(cache -> cache.disable())
@@ -68,6 +69,9 @@ class IdentitySecurity {
                         .requestMatchers(HttpMethod.GET, "/api/auth/csrf", "/api/privacy").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/invite/accept",
                                 "/api/auth/recover").permitAll()
+                        .requestMatchers(request -> managementPort > 0 && request.getLocalPort() == managementPort
+                                && "GET".equals(request.getMethod()) && "/actuator/health".equals(request.getRequestURI()))
+                        .permitAll()
                         .requestMatchers("/api/admin/**", "/actuator", "/actuator/**",
                                 "/api/mangas/*/sync", "/api/mangas/*/sync-runs", "/api/mangas/*/tracking",
                                 "/api/mangas/*/chapters/import").hasRole("ADMIN")

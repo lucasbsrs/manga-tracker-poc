@@ -255,3 +255,27 @@ Custo adicional de R$ 0. Nenhuma migration nova. Em rollback, basta voltar ao bu
 ## Pull requests automáticos do Gitflow
 
 Adicionado workflow de abertura de PRs por push. O `actionlint` passou e oito cenários locais com API simulada verificaram os destinos, PR existente, ausência de commits novos para integrar, destino ausente e push fora das branches de trabalho. A execução remota depende da branch `develop` e da permissão do GitHub Actions para criar PRs. Os demais itens de CI e deploy da M6.2 seguem pendentes. [Fluxo e configuração](../GITFLOW.md)
+
+## M6.1 · Pilha de produção
+
+Imagens multi-stage de Java 21 e Angular/Caddy, Compose separado, segredo de banco em arquivo, três healthchecks e política de reinício. O ensaio isolado confirmou TLS via CA interna do Caddy, resposta da API na mesma origem, um backend e portas do PostgreSQL e do backend sem publicação. Caddy e Java usam usuário sem privilégios de root. O Actuator de saúde responde em loopback do backend, com a rota recusada no Caddy. A suíte Maven em PostgreSQL separado passou com **43 testes** e a Angular passou com **6 testes**. Nenhuma migration foi adicionada.
+
+## M6.2 · CI, imagens e rollback
+
+Workflows de CI e publicação manual de imagens adicionados. O `actionlint`, a verificação de sintaxe dos scripts, os testes Angular e os builds Docker AMD64 e ARM64 passaram. A regressão equivalente ao job de CI em Linux passou com **43 testes**, zero falhas, erros ou ignorados, em **4 min 27 s**, em PostgreSQL efêmero separado. O workflow de release publica no GHCR por SHA e fornece digests para o operador, com execução manual na branch padrão e ambiente `production`.
+
+O ensaio local baixou duas versões de um registro Docker em loopback e executou `deploy` e `rollback` com backup SSH antes de cada troca. O smoke respondeu 200 para a interface e CSRF, 401 para a sessão anônima e 404 para o Actuator público. Ambos os lados usaram o esquema V13. O monitor consultou saúde, CPU, memória, disco, sincronização e idade do backup após o rollback. A execução hospedada no GitHub e a emissão de certificado público dependem de publicar o código e provisionar o ambiente correspondente. [Guia de operação](OPERATIONS.md)
+
+## M6.3 · Backup e restauração
+
+O ensaio usou uma chave age descartável, `pg_dump -Fc`, transporte SSH autenticado e um destino isolado fora da pilha. `ops/restore.sh` restaurou em `restore_m6`, com Flyway V13 válido, **10 contas e 10 seguimentos**, em uma execução conjunta de backup e restore de aproximadamente quatro segundos no volume sintético. A retenção foi exercitada com arquivos adicionais no destino e deixou **7 diários e 4 semanais**. A rotina diária, o limite de logs e a configuração de quotas estão no guia. RPO de 24 h e RTO de 4 h seguem como metas operacionais.
+
+## M6.4 · Ensaio de capacidade
+
+Em 9 de dezembro de 2026, dez contas distintas fizeram **480 requisições autenticadas** em 30,28 s via HTTPS com **p95 de 41 ms**, zero erros e **seis sincronizações concluídas** no mesmo intervalo, usando fonte simulada. As rotas exercitadas foram perfil, biblioteca, feed e busca local. Nenhum contêiner registrou OOM ou restart no ensaio. O PostgreSQL tinha 8.550 kB de tamanho lógico e 51 MB no volume, incluindo WAL e o banco do restore.
+
+As amostras ficaram próximas de 253 MiB no backend, 21 MiB no Caddy e 85 MiB no PostgreSQL. Durante a leitura concorrente, houve amostras de 9–23% de CPU do backend, 0,6–2,84% no Caddy e 0,96–3,49% no PostgreSQL. O login simultâneo apresentou um pico inicial de 554% no backend em Docker Desktop com múltiplos núcleos. Mantivemos temporariamente os limites de 768/128/768 MiB, heap de até 55% e pool de dez conexões. A latência em VPS de 2 vCPU precisa de medição após provisionamento. O roteiro inclui coleta de estado por HTTPS, sincronização, uso de disco e idade do backup. [Operação](OPERATIONS.md)
+
+## M6.5 · Orçamento
+
+Comparados VPS mensais e anuais, domínio .br e CPU ARM no nível gratuito. O usuário aprovou manter a operação local, com **R$ 0 de custo adicional contratado**. A escolha de hospedagem externa ficou condicionada à confirmação de renovação, disponibilidade e destino de backup dentro do teto. [Cotações e condições](BUDGET.md)

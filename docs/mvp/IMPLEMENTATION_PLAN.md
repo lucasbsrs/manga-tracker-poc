@@ -54,12 +54,12 @@ Frontend e integração com o backend validados. [Resultados de M5](PROGRESS.md#
 Aceite: build reproduzível, fluxo completo desktop e celular, erros de provider tratados sem perder dados.
 
 ## M6 — Operação e deploy econômico (P0; depende M1–M5)
-- [ ] M6.1 Dockerfile multi-stage backend e frontend, Compose produção separado, Caddy HTTPS, PostgreSQL em volume persistente sem porta pública, usuário não-root onde possível, secrets fora do Git; healthchecks e restart policy. Um scheduler apenas.
-- [ ] M6.2 GitHub Actions para mvn verify com banco isolado e npm ci/test/build; deploy manual aprovado inicialmente; imagens versionadas; rollback de app compatível com migrations; backup antes de migração.
+- [x] M6.1 Dockerfile multi-stage backend e frontend, Compose produção separado, Caddy HTTPS, PostgreSQL em volume persistente sem porta pública, usuário não-root onde possível, secrets fora do Git; healthchecks e restart policy. Um scheduler apenas.
+- [x] M6.2 GitHub Actions para mvn verify com banco isolado e npm ci/test/build; deploy manual aprovado inicialmente; imagens versionadas; rollback de app compatível com migrations; backup antes de migração.
   - A abertura automática de PRs segue o [fluxo de branches](../GITFLOW.md).
-- [ ] M6.3 Backup pg_dump diário criptografado fora da VPS, retenção inicial 7 diários/4 semanais, testar restore em banco separado. RPO 24h, RTO 4h como metas. Rotacionar logs e limitar disco.
-- [ ] M6.4 Medir RAM/CPU/disco e latência com carga sintética local (10 usuários simultâneos inicialmente), scheduler concorrente; alvo p95 API local <500ms sem chamadas externas, zero OOM. Ajustar heap/pool com evidência. Monitorar uptime, idade do último sync, falhas e backup.
-- [ ] M6.5 Cotar servidor gratuito elegível ou VPS 2 vCPU/4GB como referência, domínio, backup, impostos e renovação. Só contratar se total <= R$50/mês aprovado; caso contrário manter local ou reduzir escopo. Não usar serviços com cobrança variável sem limites/alertas.
+- [x] M6.3 Backup pg_dump diário criptografado fora da VPS, retenção inicial 7 diários/4 semanais, testar restore em banco separado. RPO 24h, RTO 4h como metas. Rotacionar logs e limitar disco.
+- [x] M6.4 Medir RAM/CPU/disco e latência com carga sintética local (10 usuários simultâneos inicialmente), scheduler concorrente; alvo p95 API local <500ms sem chamadas externas, zero OOM. Ajustar heap/pool com evidência. Monitorar uptime, idade do último sync, falhas e backup.
+- [x] M6.5 Cotar servidor gratuito elegível ou VPS 2 vCPU/4GB como referência, domínio, backup, impostos e renovação. Só contratar se total <= R$50/mês aprovado; caso contrário manter local ou reduzir escopo. Não usar serviços com cobrança variável sem limites/alertas. [Cotação e decisão aprovada](BUDGET.md)
 Aceite: HTTPS, banco/Actuator privados, restore comprovado, deploy e rollback documentados, orçamento aprovado, smoke test.
 
 ## M7 — Beta e decisão (depende M0–M6)
