@@ -56,3 +56,5 @@ jobs:
       - run: npm ci
       - run: npm test -- --watch=false
       - run: npm run build
+      - run: node --test scripts/mvp/m03-report.test.mjs
+        working-directory: .

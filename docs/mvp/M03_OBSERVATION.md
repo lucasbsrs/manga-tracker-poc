@@ -56,3 +56,18 @@ JOIN chapter_publication p ON p.chapter_id = c.id
 WHERE p.translated_language IN ('en', 'pt-br')
 ORDER BY p.first_seen_at, p.id;
 ```
+
+## Relatório de cobertura
+
+Gere o snapshot do banco em modo somente leitura e mantenha os arquivos fora do Git.
+
+```powershell
+Get-Content -Raw scripts/mvp/m03-snapshot.sql |
+  docker exec -i manga-tracker-m03-postgres-1 psql -X -At -v ON_ERROR_STOP=1 -U manga_tracker -d manga_tracker_m03_observe |
+  Set-Content -Encoding UTF8 (Join-Path $directory 'snapshot.json')
+$official = @{ completeLanguages = @(); releases = @(Import-Csv (Join-Path $directory 'oficiais.csv')) }
+$official | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 (Join-Path $directory 'oficiais.json')
+node scripts/mvp/m03-report.mjs $directory $startUtc (Join-Path $directory 'oficiais.json') (Join-Path $directory 'snapshot.json')
+```
+
+Preencha `completeLanguages` somente após revisar todo o recorte oficial do idioma. Para datas com precisão de dia, represente o dia em UTC e preserve a precisão no CSV. O relatório mede atraso entre a sondagem do MangaDex e a detecção, separadamente da data oficial. A faixa de atraso usa a sondagem anterior completa e a primeira observação. Lacunas, idiomas sem evidência e amostras insuficientes mantêm a decisão inconclusiva. O resumo automático não substitui a conferência editorial das correspondências e dos casos ambíguos.

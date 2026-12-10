@@ -13,7 +13,7 @@ import org.springframework.test.context.TestConstructor;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "tracker.privacy.contact=privacidade@example.invalid")
+        properties = {"tracker.privacy.contact=privacidade@example.invalid", "tracker.beta.metrics-enabled=true"})
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class AccountDataTest {
     private final SessionTestClient api;
@@ -42,6 +42,8 @@ class AccountDataTest {
         assertThat(exported.at("/profile/login").asText()).isEqualTo("alice-data");
         assertThat(exported.at("/preferences/languages/0").asText()).isEqualTo("en");
         assertThat(exported.toString()).doesNotContain("password", "bob-data");
+        assertThat(exported.at("/activity/betaWeeks")).hasSize(1);
+        assertThat(api.request(HttpMethod.GET, "/api/me/data", null, admin).getBody().at("/activity/betaWeeks")).isEmpty();
         assertThat(api.request(HttpMethod.GET, "/api/me/preferences", null, bob).getBody()
                 .at("/languages/0").asText()).isEqualTo("pt-br");
         String recoveryPath = "/api/admin/users/" + alice + "/recovery";
@@ -63,6 +65,8 @@ class AccountDataTest {
         assertThat(api.request(HttpMethod.DELETE, "/api/me/data", Map.of("password", replacement), current)
                 .getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
         assertThat(jdbc.sql("SELECT count(*) FROM user_preferences WHERE user_id = :id").param("id", alice)
+                .query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("SELECT count(*) FROM beta_weekly_activity WHERE user_id = :id").param("id", alice)
                 .query(Long.class).single()).isZero();
         assertThat(api.request(HttpMethod.GET, "/api/me/data", null, current).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(api.request(HttpMethod.GET, "/api/me/data", null, bob).getStatusCode()).isEqualTo(HttpStatus.OK);

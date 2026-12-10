@@ -284,6 +284,16 @@ Comparados VPS mensais e anuais, domínio .br e CPU ARM no nível gratuito. O us
 
 A resposta 202 inclui o ID e a URL administrativa da execução. Com 3,5 s de atraso no feed controlado, as consultas de capítulos e feed pessoal responderam em 10 ms e 7 ms durante a execução no ensaio final. A nova publicação ficou visível em ambas após a conclusão. O cenário controlado não reproduziu os timeouts originais. A causa no ambiente original continua indeterminada. A regressão Maven final passou com 44 testes no PostgreSQL isolado.
 
+## Preparação da M0.4 e da M7
+
+O relatório provisório da M0.4, produzido em 9 de dezembro de 2026 às 22h42 em São Paulo, confirmou 10 obras, 22 lacunas de cadência, 9 erros de coleta, 55 execuções com resultado FAILED, PARTIAL ou DEFERRED e zero IDs duplicados no snapshot. Sem registros oficiais verificados e com a janela aberta, cobertura e percentis seguem inconclusivos. O teste do gerador passou. A janela original chega a 8 de janeiro de 2027 às 15h27 em São Paulo.
+
+A M7 tem roteiro de convites e feedback e relatório de ativação e retorno. A migration V14 registra atividade semanal apenas quando habilitada, inclui exportação e remoção com a conta. A regressão Maven passou e o SQL retornou 50% de ativação e 50% de retorno em dados sintéticos. O beta real, suas métricas e a decisão de lançamento permanecem pendentes da autorização da fonte e da evidência de cobertura.
+
+Em 10 de dezembro de 2026, o Docker e a instância de observação estavam parados. Retomei a coleta por volta das 10h20 de São Paulo, com o JAR, o banco, o diretório de evidências e o início originais. O endpoint de saúde retornou UP e o observador voltou a gravar. A interrupção entre a última gravação de 9 de dezembro e a retomada deve entrar como lacuna na análise.
+
+A VIZ listava em 10 de dezembro os capítulos mais recentes de One Piece, Kagurabachi e Ichi the Witch com data de 6 de dezembro e o de Dandadan com data de 7 de dezembro. Essas entradas antecedem o início da janela. Essa checagem cobre apenas os títulos citados no catálogo inglês da VIZ. [Calendário de capítulos da VIZ](https://www.viz.com/shonenjump)
+
 ## M5.5–M5.6 · Recuperação da busca e cobertura por idioma
 
 Em 10 de dezembro de 2026, passaram 9 testes Angular, o build de produção e as jornadas Playwright de desktop e celular. Os testes Angular cobrem 503 com e sem Retry-After, incluindo prazo em segundos e data HTTP. No navegador, o 503 simulado ofereceu acesso à biblioteca e a obra continuou lá. Um filtro em idioma sem publicações exibiu a ausência de capítulos conhecidos e o total oficial desconhecido separadamente.

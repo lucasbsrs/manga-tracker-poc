@@ -17,11 +17,14 @@ class AccountDataController {
     private final AccountData data;
     private final Accounts accounts;
     private final String privacyContact;
+    private final BetaActivity betaActivity;
 
-    AccountDataController(AccountData data, Accounts accounts, @Value("${tracker.privacy.contact:}") String privacyContact) {
+    AccountDataController(AccountData data, Accounts accounts, @Value("${tracker.privacy.contact:}") String privacyContact,
+                          BetaActivity betaActivity) {
         this.data = data;
         this.accounts = accounts;
         this.privacyContact = privacyContact;
+        this.betaActivity = betaActivity;
     }
 
     @PatchMapping("/api/me")
@@ -66,11 +69,15 @@ class AccountDataController {
 
     @GetMapping("/api/privacy")
     Privacy privacy() {
-        return new Privacy("Gerenciar conta, preferências, biblioteca e progresso de leitura.",
-                List.of("Dados da conta permanecem enquanto ela estiver ativa.",
+        var retention = new java.util.ArrayList<>(List.of("Dados da conta permanecem enquanto ela estiver ativa.",
                         "A exclusão remove os dados pessoais do banco operacional.",
                         "A limpeza diária elimina convites expirados.",
-                        "A política de produção deve informar retenção e expurgo de backups antes do beta."),
+                        "A política de produção deve informar retenção e expurgo de backups antes do beta."));
+        if (betaActivity.enabled()) {
+            retention.add("A métrica do beta registra apenas em quais semanas a conta autenticada visitou o serviço, por até 12 semanas.");
+        }
+        return new Privacy("Gerenciar conta, preferências, biblioteca e progresso de leitura.",
+                List.copyOf(retention),
                 privacyContact.isBlank() ? null : privacyContact,
                 "/api/me/data");
     }

@@ -63,6 +63,7 @@ Aceite: build reproduzível, fluxo completo desktop e celular, erros de provider
 Aceite: HTTPS, banco/Actuator privados, restore comprovado, deploy e rollback documentados, orçamento aprovado, smoke test.
 
 ## M7 — Beta e decisão (depende M0–M6)
+O [roteiro do beta](BETA.md) prepara o ensaio e a coleta. O recrutamento e a decisão de publicação dependem da autorização de uso dos metadados e da avaliação da cobertura.
 - [ ] M7.1 Convidar 20–50 leitores, divulgar organicamente no Bunker Animes; feedback simples, sem rastreadores de terceiros inicialmente.
 - [ ] M7.2 Medir ativação (3 obras seguidas), retorno semanal, erros de catálogo e custo real. Metas exploratórias: 60% ativação, 40% retorno semanal; amostra pequena não comprova mercado.
 - [ ] M7.3 Corrigir problemas críticos e decidir lançamento público somente com fonte autorizada, cobertura adequada, segurança, recuperação de conta, backup e orçamento comprovados.
