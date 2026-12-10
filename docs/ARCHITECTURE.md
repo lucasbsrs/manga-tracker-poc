@@ -64,8 +64,9 @@ Correções movem a publicação para o capítulo da numeração corrigida e man
 | `POST /api/mangas/{id}/chapters/import` | Executa a carga histórica manual e retorna `status` e `processedEntries`. |
 | `GET /api/mangas/{id}/chapters` | Lista paginada de capítulos e suas publicações. O filtro opcional `language` mantém capítulos com publicações naquele idioma e inclui somente as publicações correspondentes. |
 | `GET /api/mangas/{id}/chapters/{chapterId}` | Consulta o capítulo pelo ID interno dentro da obra. Aceita o mesmo filtro opcional de idioma. |
-| `POST /api/mangas/{id}/sync` | Enfileira uma sincronização incremental da obra e retorna `202` sem corpo. Retorna `409` se a obra já estiver reservada para carga histórica ou sincronização, ou `503` se o worker ou o adapter estiver indisponível. |
+| `POST /api/mangas/{id}/sync` | Enfileira a sincronização incremental e retorna `202` com `runId`, `statusUrl` e `Location`. Retorna `409` se a obra estiver reservada para carga histórica ou sincronização, ou `503` se o adapter estiver indisponível. |
 | `GET /api/mangas/{id}/sync-runs` | Histórico paginado por obra, com execuções mais recentes primeiro. Retorna ID, gatilho, tipo, estado, horários, duração em milissegundos, contagens e código de resultado. Uma execução em andamento tem duração e término nulos. |
+| `GET /api/mangas/{id}/sync-runs/{runId}` | Consulta administrativa de uma execução específica, inclusive quando pendente ou em andamento. Retorna `404` se a execução não pertencer à obra. |
 | `GET /api/mangas/{id}/tracking` e `PUT /api/mangas/{id}/tracking` | Consultam e atualizam o acompanhamento global da obra. O PUT recebe `enabled` e `cadence` (`ACTIVE`, `MONTHLY`, `HIATUS` ou `ON_DEMAND`). O retorno informa `nextSyncAt` quando aplicável. |
 
 As listagens usam `limit` e `offset`, com padrão 20 e máximo 100 por página. Entradas inválidas retornam `400`, obras ou provedores inexistentes retornam `404` e indisponibilidade do provedor em uma operação REST síncrona retorna `503`.

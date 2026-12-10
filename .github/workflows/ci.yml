@@ -1,0 +1,60 @@
+name: CI do MVP
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [develop, master, main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: manga_tracker
+          POSTGRES_PASSWORD: manga_tracker
+          POSTGRES_DB: manga_tracker_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U manga_tracker -d manga_tracker_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      POSTGRES_DB: manga_tracker_ci
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: mvn -B -ntp clean verify
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test -- --watch=false
+      - run: npm run build
+      - run: node --test scripts/mvp/m03-report.test.mjs
+        working-directory: .

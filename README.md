@@ -70,7 +70,7 @@ curl 'http://127.0.0.1:8080/actuator/metrics/tracker.sync.detection.delay'
 
 Consulte o acompanhamento em `GET /api/mangas/{id}/tracking`. Para pausá-lo, envie `PUT /api/mangas/{id}/tracking` com `{"enabled":false,"cadence":"ACTIVE"}`. Reative com `enabled:true` e a cadência desejada. Os capítulos e o histórico são preservados.
 
-O gatilho manual retorna `202 Accepted`. O histórico retorna as execuções mais recentes primeiro, com estado, duração em milissegundos, contagens e código de resultado.
+O gatilho manual retorna `202 Accepted` com `runId`, `statusUrl` e o cabeçalho `Location`. Uma sessão administrativa pode consultar esse caminho desde o estado `PENDING`. Se o processo for interrompido após o início, a execução original fica registrada como `FAILED`, com código `INTERRUPTED`, quando o worker retoma o processamento em uma nova execução. O histórico retorna as execuções mais recentes primeiro, com estado, duração em milissegundos, contagens e código de resultado.
 
 Use `GET /actuator/metrics` para listar as métricas disponíveis depois de uma execução. Entre elas estão `tracker.sync.runs`, `tracker.sync.duration`, `tracker.sync.pages`, `tracker.sync.retries`, `tracker.sync.rate.limited`, `tracker.sync.publications.inserted` e `tracker.sync.detection.delay`. A métrica de atraso é registrada quando há uma publicação nova com data de publicação elegível.
 

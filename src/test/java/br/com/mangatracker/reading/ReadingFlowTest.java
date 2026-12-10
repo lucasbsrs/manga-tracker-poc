@@ -3,6 +3,8 @@ package br.com.mangatracker.reading;
 import br.com.mangatracker.chapter.ChapterFeed;
 import br.com.mangatracker.chapter.ChapterHistory;
 import br.com.mangatracker.identity.SessionTestClient;
+import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Collections;
@@ -10,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.HttpHeaders;
@@ -23,6 +26,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static com.github.tomakehurst.wiremock.client.WireMock.*;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "tracker.history.initial-delay=PT1H", "tracker.sync.initial-delay=PT1H", "tracker.identity.login-per-minute=100"
@@ -31,11 +36,82 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ReadingFlowTest {
     private static final String SCHEMA = "reading_test_" + UUID.randomUUID().toString().replace("-", "");
 
+    @RegisterExtension
+    static final WireMockExtension upstream = WireMockExtension.newInstance().options(options().dynamicPort()).build();
+
     @DynamicPropertySource
     static void configure(DynamicPropertyRegistry properties) {
         properties.add("spring.datasource.url",
                 () -> "jdbc:postgresql://127.0.0.1:${POSTGRES_PORT:5432}/${POSTGRES_DB:manga_tracker}?currentSchema=" + SCHEMA);
         properties.add("spring.flyway.schemas", () -> SCHEMA);
+        properties.add("mangadex.base-url", upstream::baseUrl);
+    }
+
+    @Test
+    void readsRemainAvailableDuringSlowProviderAndAcceptedRunTracksTheNewRelease() throws InterruptedException {
+        SessionTestClient.account(jdbc, "sync-admin", "ADMIN");
+        SessionTestClient.account(jdbc, "sync-reader", "USER");
+        var admin = api.login("sync-admin");
+        var reader = api.login("sync-reader");
+        long work = manga("Slow controlled provider");
+        follow(reader, work);
+        long baseline = chapter(work, "1");
+        publication(baseline, "pt-br");
+        String external = jdbc.sql("UPDATE manga SET tracking_started_at = now() - interval '1 hour' "
+                + "WHERE id = :id RETURNING external_id").param("id", work).query(String.class).single();
+        jdbc.sql("UPDATE user_library SET created_at = now() - interval '1 hour' WHERE manga_id = :id")
+                .param("id", work).update();
+        String path = "/manga/" + external + "/feed";
+        String published = Instant.now().minusSeconds(60).toString();
+        String fresh = UUID.randomUUID().toString();
+        upstream.stubFor(get(urlPathEqualTo(path)).atPriority(10)
+                .willReturn(okJson("{\"result\":\"ok\",\"response\":\"collection\",\"data\":[],\"total\":0,\"offset\":0,\"limit\":100}")));
+        upstream.stubFor(get(urlPathEqualTo(path)).withQueryParam("publishAtSince", matching(".+"))
+                .willReturn(okJson("""
+                        {"result":"ok","response":"collection","data":[{"id":"%s","type":"chapter",
+                        "attributes":{"chapter":"2","translatedLanguage":"pt-br","publishAt":"%s","updatedAt":"%s"}}],
+                        "limit":100,"offset":0,"total":1}
+                        """.formatted(fresh, published, published)).withFixedDelay(3500)));
+
+        String mangaPath = "/api/mangas/" + work;
+        var accepted = api.request(HttpMethod.POST, mangaPath + "/sync", null, admin);
+        assertThat(accepted.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        long runId = accepted.getBody().path("runId").asLong();
+        String runPath = mangaPath + "/sync-runs/" + runId;
+        assertThat(accepted.getHeaders().getLocation()).hasToString(runPath);
+        assertThat(accepted.getBody().path("statusUrl").asText()).isEqualTo(runPath);
+        assertThat(api.request(HttpMethod.GET, runPath, null, reader).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(api.request(HttpMethod.GET, "/api/mangas/" + (work + 1) + "/sync-runs/" + runId, null, admin)
+                .getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        awaitStatus(runPath, admin, "RUNNING");
+
+        long started = System.nanoTime();
+        assertThat(api.request(HttpMethod.GET, mangaPath + "/chapters?language=pt-br", null, reader)
+                .getBody().path("data")).hasSize(1);
+        long chaptersMs = Duration.ofNanos(System.nanoTime() - started).toMillis();
+        started = System.nanoTime();
+        assertThat(api.request(HttpMethod.GET, "/api/me/feed", null, reader).getBody().path("data")).isEmpty();
+        long feedMs = Duration.ofNanos(System.nanoTime() - started).toMillis();
+        assertThat(api.request(HttpMethod.GET, runPath, null, admin).getBody().path("status").asText()).isEqualTo("RUNNING");
+        System.out.printf("M1.7 durante atraso do provedor: chapters=%d ms feed=%d ms%n", chaptersMs, feedMs);
+
+        awaitStatus(runPath, admin, "COMPLETED");
+        var chapters = api.request(HttpMethod.GET, mangaPath + "/chapters", null, reader).getBody().path("data");
+        assertThat(chapters).anySatisfy(chapter -> assertThat(chapter.at("/publications/0/externalId").asText()).isEqualTo(fresh));
+        var feed = api.request(HttpMethod.GET, "/api/me/feed", null, reader).getBody().path("data");
+        assertThat(feed).hasSize(1);
+        assertThat(feed.get(0).path("number").asText()).isEqualTo("2");
+    }
+
+    private void awaitStatus(String path, HttpHeaders session, String expected) throws InterruptedException {
+        long deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos();
+        String status;
+        do {
+            status = api.request(HttpMethod.GET, path, null, session).getBody().path("status").asText();
+            if (expected.equals(status)) return;
+            Thread.sleep(100);
+        } while (System.nanoTime() < deadline);
+        assertThat(status).isEqualTo(expected);
     }
 
     private final SessionTestClient api;

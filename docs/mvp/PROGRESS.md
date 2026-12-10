@@ -255,3 +255,47 @@ Custo adicional de R$ 0. Nenhuma migration nova. Em rollback, basta voltar ao bu
 ## Pull requests automáticos do Gitflow
 
 Adicionado workflow de abertura de PRs por push. O `actionlint` passou e oito cenários locais com API simulada verificaram os destinos, PR existente, ausência de commits novos para integrar, destino ausente e push fora das branches de trabalho. A execução remota depende da branch `develop` e da permissão do GitHub Actions para criar PRs. Os demais itens de CI e deploy da M6.2 seguem pendentes. [Fluxo e configuração](../GITFLOW.md)
+
+## M6.1 · Pilha de produção
+
+Imagens multi-stage de Java 21 e Angular/Caddy, Compose separado, segredo de banco em arquivo, três healthchecks e política de reinício. O ensaio isolado confirmou TLS via CA interna do Caddy, resposta da API na mesma origem, um backend e portas do PostgreSQL e do backend sem publicação. Caddy e Java usam usuário sem privilégios de root. O Actuator de saúde responde em loopback do backend, com a rota recusada no Caddy. A suíte Maven em PostgreSQL separado passou com **43 testes** e a Angular passou com **6 testes**. Nenhuma migration foi adicionada.
+
+## M6.2 · CI, imagens e rollback
+
+Workflows de CI e publicação manual de imagens adicionados. O `actionlint`, a verificação de sintaxe dos scripts, os testes Angular e os builds Docker AMD64 e ARM64 passaram. A regressão equivalente ao job de CI em Linux passou com **43 testes**, zero falhas, erros ou ignorados, em **4 min 27 s**, em PostgreSQL efêmero separado. O workflow de release publica no GHCR por SHA e fornece digests para o operador, com execução manual na branch padrão e ambiente `production`.
+
+O ensaio local baixou duas versões de um registro Docker em loopback e executou `deploy` e `rollback` com backup SSH antes de cada troca. O smoke respondeu 200 para a interface e CSRF, 401 para a sessão anônima e 404 para o Actuator público. Ambos os lados usaram o esquema V13. O monitor consultou saúde, CPU, memória, disco, sincronização e idade do backup após o rollback. A execução hospedada no GitHub e a emissão de certificado público dependem de publicar o código e provisionar o ambiente correspondente. [Guia de operação](OPERATIONS.md)
+
+## M6.3 · Backup e restauração
+
+O ensaio usou uma chave age descartável, `pg_dump -Fc`, transporte SSH autenticado e um destino isolado fora da pilha. `ops/restore.sh` restaurou em `restore_m6`, com Flyway V13 válido, **10 contas e 10 seguimentos**, em uma execução conjunta de backup e restore de aproximadamente quatro segundos no volume sintético. A retenção foi exercitada com arquivos adicionais no destino e deixou **7 diários e 4 semanais**. A rotina diária, o limite de logs e a configuração de quotas estão no guia. RPO de 24 h e RTO de 4 h seguem como metas operacionais.
+
+## M6.4 · Ensaio de capacidade
+
+Em 9 de dezembro de 2026, dez contas distintas fizeram **480 requisições autenticadas** em 30,28 s via HTTPS com **p95 de 41 ms**, zero erros e **seis sincronizações concluídas** no mesmo intervalo, usando fonte simulada. As rotas exercitadas foram perfil, biblioteca, feed e busca local. Nenhum contêiner registrou OOM ou restart no ensaio. O PostgreSQL tinha 8.550 kB de tamanho lógico e 51 MB no volume, incluindo WAL e o banco do restore.
+
+As amostras ficaram próximas de 253 MiB no backend, 21 MiB no Caddy e 85 MiB no PostgreSQL. Durante a leitura concorrente, houve amostras de 9–23% de CPU do backend, 0,6–2,84% no Caddy e 0,96–3,49% no PostgreSQL. O login simultâneo apresentou um pico inicial de 554% no backend em Docker Desktop com múltiplos núcleos. Mantivemos temporariamente os limites de 768/128/768 MiB, heap de até 55% e pool de dez conexões. A latência em VPS de 2 vCPU precisa de medição após provisionamento. O roteiro inclui coleta de estado por HTTPS, sincronização, uso de disco e idade do backup. [Operação](OPERATIONS.md)
+
+## M6.5 · Orçamento
+
+Comparados VPS mensais e anuais, domínio .br e CPU ARM no nível gratuito. O usuário aprovou manter a operação local, com **R$ 0 de custo adicional contratado**. A escolha de hospedagem externa ficou condicionada à confirmação de renovação, disponibilidade e destino de backup dentro do teto. [Cotações e condições](BUDGET.md)
+
+## M1.7 · Leituras durante a sincronização e acompanhamento de execução
+
+A resposta 202 inclui o ID e a URL administrativa da execução. Com 3,5 s de atraso no feed controlado, as consultas de capítulos e feed pessoal responderam em 10 ms e 7 ms durante a execução no ensaio final. A nova publicação ficou visível em ambas após a conclusão. O cenário controlado não reproduziu os timeouts originais. A causa no ambiente original continua indeterminada. A regressão Maven final passou com 44 testes no PostgreSQL isolado.
+
+## Preparação da M0.4 e da M7
+
+O relatório provisório da M0.4, produzido em 9 de dezembro de 2026 às 22h42 em São Paulo, confirmou 10 obras, 22 lacunas de cadência, 9 erros de coleta, 55 execuções com resultado FAILED, PARTIAL ou DEFERRED e zero IDs duplicados no snapshot. Sem registros oficiais verificados e com a janela aberta, cobertura e percentis seguem inconclusivos. O teste do gerador passou. A janela original chega a 8 de janeiro de 2027 às 15h27 em São Paulo.
+
+A M7 tem roteiro de convites e feedback e relatório de ativação e retorno. A migration V14 registra atividade semanal apenas quando habilitada, inclui exportação e remoção com a conta. A regressão Maven passou e o SQL retornou 50% de ativação e 50% de retorno em dados sintéticos. O beta real, suas métricas e a decisão de lançamento permanecem pendentes da autorização da fonte e da evidência de cobertura.
+
+Em 10 de dezembro de 2026, o Docker e a instância de observação estavam parados. Retomei a coleta por volta das 10h20 de São Paulo, com o JAR, o banco, o diretório de evidências e o início originais. O endpoint de saúde retornou UP e o observador voltou a gravar. A interrupção entre a última gravação de 9 de dezembro e a retomada deve entrar como lacuna na análise.
+
+A VIZ listava em 10 de dezembro os capítulos mais recentes de One Piece, Kagurabachi e Ichi the Witch com data de 6 de dezembro e o de Dandadan com data de 7 de dezembro. Essas entradas antecedem o início da janela. Essa checagem cobre apenas os títulos citados no catálogo inglês da VIZ. [Calendário de capítulos da VIZ](https://www.viz.com/shonenjump)
+
+## M5.5–M5.6 · Recuperação da busca e cobertura por idioma
+
+Em 10 de dezembro de 2026, passaram 9 testes Angular, o build de produção e as jornadas Playwright de desktop e celular. Os testes Angular cobrem 503 com e sem Retry-After, incluindo prazo em segundos e data HTTP. No navegador, o 503 simulado ofereceu acesso à biblioteca e a obra continuou lá. Um filtro em idioma sem publicações exibiu a ausência de capítulos conhecidos e o total oficial desconhecido separadamente.
+
+Na revalidação conjunta de M1.7, M5.5 e M5.6, `mvn verify` passou com 44 testes em PostgreSQL 18.6 isolado, sem falhas, erros ou testes ignorados. Os 9 testes Angular e o build de produção também passaram.

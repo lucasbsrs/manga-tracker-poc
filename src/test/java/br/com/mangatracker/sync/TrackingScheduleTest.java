@@ -60,7 +60,7 @@ class TrackingScheduleTest {
         assertThat(store.tracking(monthly)).contains(new Tracking(true, Cadence.MONTHLY, NOW.plus(Duration.ofHours(12))));
         assertThat(store.tracking(hiatus)).contains(new Tracking(true, Cadence.HIATUS, NOW.plus(Duration.ofDays(7))));
 
-        assertThat(store.enqueue(finished, NOW)).isTrue();
+        assertThat(store.enqueue(finished, NOW)).isPresent();
         assertThat(store.dueTargets(NOW)).extracting(SyncStore.Target::id).containsExactly(finished);
         finish(finished);
         assertThat(store.tracking(finished)).contains(new Tracking(true, Cadence.ON_DEMAND, null));

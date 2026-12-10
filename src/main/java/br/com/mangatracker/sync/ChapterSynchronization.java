@@ -115,7 +115,7 @@ public class ChapterSynchronization {
         }
     }
 
-    public void request(long mangaId) {
+    public long request(long mangaId) {
         var target = store.target(mangaId).orElseThrow(NotFound::new);
         var feed = feeds.get(target.provider());
         if (feed == null) {
@@ -127,15 +127,14 @@ public class ChapterSynchronization {
         }
         boolean submitted = false;
         try {
-            if (!store.enqueue(mangaId, requestedAt)) {
-                throw new AlreadyRunning();
-            }
+            long runId = store.enqueue(mangaId, requestedAt).orElseThrow(AlreadyRunning::new);
             try {
                 worker.execute(() -> runManual(target, feed, requestedAt));
                 submitted = true;
             } catch (RejectedExecutionException ex) {
                 log.warn("Manual synchronization for manga {} remains queued for the next cycle", mangaId);
             }
+            return runId;
         } finally {
             if (!submitted) {
                 lock.release(mangaId);
@@ -162,6 +161,10 @@ public class ChapterSynchronization {
     public List<Run> history(long mangaId, int limit, int offset) {
         store.target(mangaId).orElseThrow(NotFound::new);
         return store.runs(mangaId, limit, offset);
+    }
+
+    public Run run(long mangaId, long runId) {
+        return store.run(mangaId, runId).orElseThrow(NotFound::new);
     }
 
     public Tracking tracking(long mangaId) {

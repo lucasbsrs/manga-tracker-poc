@@ -139,31 +139,44 @@ class PostgresSyncStore implements SyncStore {
 
     @Override
     public List<Run> runs(long mangaId, int limit, int offset) {
-        return jdbc.sql("""
-                SELECT id, trigger_type, sync_type, status, requested_at, started_at, finished_at,
-                       pages_processed, publications_inserted, publications_updated, result_code
-                FROM sync_run WHERE manga_id = :id
+        return jdbc.sql(RUN_FIELDS + """
+                WHERE manga_id = :id
                 ORDER BY started_at DESC NULLS FIRST, id DESC LIMIT :limit OFFSET :offset
                 """).param("id", mangaId).param("limit", limit).param("offset", offset)
-                .query((row, index) -> {
-                    var started = row.getObject("started_at", OffsetDateTime.class);
-                    var finished = row.getObject("finished_at", OffsetDateTime.class);
-                    return new Run(row.getLong("id"), row.getString("trigger_type"), row.getString("sync_type"),
-                            row.getString("status"), row.getObject("requested_at", OffsetDateTime.class).toInstant(),
-                            started == null ? null : started.toInstant(), finished == null ? null : finished.toInstant(),
-                            started == null || finished == null ? null : Duration.between(started, finished).toMillis(),
-                            row.getInt("pages_processed"), row.getInt("publications_inserted"),
-                            row.getInt("publications_updated"), row.getString("result_code"));
-                }).list();
+                .query(PostgresSyncStore::mapRun).list();
+    }
+
+    private static final String RUN_FIELDS = """
+                SELECT id, trigger_type, sync_type, status, requested_at, started_at, finished_at,
+                       pages_processed, publications_inserted, publications_updated, result_code
+                FROM sync_run
+                """;
+
+    @Override
+    public Optional<Run> run(long mangaId, long runId) {
+        return jdbc.sql(RUN_FIELDS + "WHERE manga_id = :manga AND id = :run")
+                .param("manga", mangaId).param("run", runId).query(PostgresSyncStore::mapRun).optional();
+    }
+
+    private static Run mapRun(java.sql.ResultSet row, int index) throws java.sql.SQLException {
+        var started = row.getObject("started_at", OffsetDateTime.class);
+        var finished = row.getObject("finished_at", OffsetDateTime.class);
+        return new Run(row.getLong("id"), row.getString("trigger_type"), row.getString("sync_type"),
+                row.getString("status"), row.getObject("requested_at", OffsetDateTime.class).toInstant(),
+                started == null ? null : started.toInstant(), finished == null ? null : finished.toInstant(),
+                started == null || finished == null ? null : Duration.between(started, finished).toMillis(),
+                row.getInt("pages_processed"), row.getInt("publications_inserted"),
+                row.getInt("publications_updated"), row.getString("result_code"));
     }
 
     @Override
-    public boolean enqueue(long mangaId, Instant requestedAt) {
+    public Optional<Long> enqueue(long mangaId, Instant requestedAt) {
         return jdbc.sql("""
                 INSERT INTO sync_run (manga_id, trigger_type, sync_type, status, requested_at)
                 VALUES (:manga, 'MANUAL', 'INCREMENTAL', 'PENDING', :requested)
                 ON CONFLICT (manga_id) WHERE status IN ('PENDING', 'RUNNING') DO NOTHING
-                """).param("manga", mangaId).param("requested", utc(requestedAt)).update() == 1;
+                RETURNING id
+                """).param("manga", mangaId).param("requested", utc(requestedAt)).query(Long.class).optional();
     }
 
     @Override

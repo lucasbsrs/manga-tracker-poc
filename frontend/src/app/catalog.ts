@@ -1,12 +1,13 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Api, Chapter, Entry, Job, Manga, Page, Pending, RequestState, Result, title } from './api';
 import { historyLabels, libraryStatuses, Pager } from './ui';
 
 @Component({
-  imports: [FormsModule, RouterLink, Pager],
+  imports: [FormsModule, RouterLink, Pager, DatePipe],
   template: `
     <header class="page-heading"><h1>Buscar mangás</h1></header>
     <form class="panel filters" (ngSubmit)="submit()">
@@ -17,7 +18,16 @@ import { historyLabels, libraryStatuses, Pager } from './ui';
       <button class="primary" [disabled]="request.busy()">Buscar</button>
     </form>
     @if (request.busy()) { <p role="status">Buscando obras…</p> }
-    @if (request.error()) { <p role="alert">{{ request.error() }}</p> }
+    @if (providerUnavailable()) {
+      <div class="panel">
+        <p role="alert">
+          A busca no MangaDex está temporariamente indisponível. Sua biblioteca continua acessível.
+          @if (retryAt(); as time) { Tente novamente a partir de {{ time | date:'dd/MM/yyyy HH:mm:ss' }}. }
+          @else { Tente novamente mais tarde. }
+        </p>
+        <a routerLink="/biblioteca">Abrir minha biblioteca</a>
+      </div>
+    } @else if (request.error()) { <p role="alert">{{ request.error() }}</p> }
     @if (action.error()) { <p role="alert">{{ action.error() }}</p> }
     @if (results; as page) {
       @if (!page.data.length) {
@@ -46,6 +56,8 @@ export class Catalog {
   readonly title = title;
   readonly request = new RequestState();
   readonly action = new RequestState();
+  readonly providerUnavailable = signal(false);
+  readonly retryAt = signal<Date | null>(null);
   query = '';
   source = 'local';
   results?: Page<Result>;
@@ -58,11 +70,28 @@ export class Catalog {
 
   search(page: number) {
     return this.request.run(async () => {
-      if (this.submitted.q.length < 2) {
+      this.providerUnavailable.set(false);
+      this.retryAt.set(null);
+      const filters = { ...this.submitted, page };
+      if (filters.q.length < 2) {
         this.request.error.set('Informe pelo menos dois caracteres.');
         return;
       }
-      this.results = await this.api.get<Page<Result>>('/catalog/search', { ...this.submitted, page });
+      try {
+        this.results = await this.api.get<Page<Result>>('/catalog/search', filters);
+      } catch (error) {
+        if (filters.source !== 'external' || !(error instanceof HttpErrorResponse) || error.status !== 503) {
+          throw error;
+        }
+        this.providerUnavailable.set(true);
+        const after = error.headers.get('Retry-After')?.trim();
+        if (after) {
+          const now = Date.now();
+          const deadline = /^\d+$/.test(after) ? now + Number(after) * 1000 : Date.parse(after);
+          const time = new Date(Math.max(now, deadline));
+          if (Number.isFinite(time.getTime())) this.retryAt.set(time);
+        }
+      }
     });
   }
 

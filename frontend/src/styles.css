@@ -56,6 +56,7 @@ h2 { font-size: 1.3rem; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: .85rem; padding: 1.1rem; margin-bottom: 1rem; }
 .auth { max-width: 27rem; margin: clamp(1rem, 7vh, 5rem) auto; padding: clamp(1rem, 5vw, 2rem); display: grid; gap: 1.15rem; border-top: 3px solid var(--accent); }
 .muted { color: var(--muted); }
+.source-credit { margin-top: 2rem; }
 .filters, .list-row, .pager { display: flex; align-items: flex-end; flex-wrap: wrap; gap: .75rem; }
 .filters label { flex: 1 1 10rem; }
 .list-row { align-items: center; justify-content: space-between; overflow-wrap: anywhere; }

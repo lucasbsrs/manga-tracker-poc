@@ -7,7 +7,9 @@ import br.com.mangatracker.sync.SyncStore.Cadence;
 import br.com.mangatracker.sync.SyncStore.Run;
 import br.com.mangatracker.sync.SyncStore.Tracking;
 import java.util.List;
+import java.net.URI;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,16 +30,26 @@ class ChapterSynchronizationController {
     }
 
     @PostMapping("/api/mangas/{mangaId}/sync")
-    @ResponseStatus(HttpStatus.ACCEPTED)
-    void request(@PathVariable long mangaId) {
+    ResponseEntity<AcceptedRun> request(@PathVariable long mangaId) {
         requirePositive(mangaId);
         try {
-            synchronization.request(mangaId);
+            long runId = synchronization.request(mangaId);
+            var statusUrl = URI.create("/api/mangas/" + mangaId + "/sync-runs/" + runId);
+            return ResponseEntity.accepted().location(statusUrl).body(new AcceptedRun(runId, statusUrl));
         } catch (ChapterSynchronization.AlreadyRunning ex) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Chapter operation already queued or running", ex);
         } catch (Unavailable ex) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(), ex);
         }
+    }
+
+    @GetMapping("/api/mangas/{mangaId}/sync-runs/{runId}")
+    Run run(@PathVariable long mangaId, @PathVariable long runId) {
+        requirePositive(mangaId);
+        if (runId <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Run ID must be positive");
+        }
+        return synchronization.run(mangaId, runId);
     }
 
     @GetMapping("/api/mangas/{mangaId}/sync-runs")
@@ -76,5 +88,6 @@ class ChapterSynchronizationController {
     }
 
     record RunPage(List<Run> data, int limit, int offset) {}
+    record AcceptedRun(long runId, URI statusUrl) {}
     record TrackingRequest(Boolean enabled, Cadence cadence) {}
 }

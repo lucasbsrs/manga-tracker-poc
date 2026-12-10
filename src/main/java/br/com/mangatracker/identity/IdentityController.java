@@ -20,13 +20,16 @@ class IdentityController {
     private final AuthenticationManager authentication;
     private final HttpSessionSecurityContextRepository contexts;
     private final SessionAuthenticationStrategy sessions;
+    private final BetaActivity betaActivity;
 
     IdentityController(Accounts accounts, AuthenticationManager authentication,
-                       HttpSessionSecurityContextRepository contexts, SessionAuthenticationStrategy sessions) {
+                       HttpSessionSecurityContextRepository contexts, SessionAuthenticationStrategy sessions,
+                       BetaActivity betaActivity) {
         this.accounts = accounts;
         this.authentication = authentication;
         this.contexts = contexts;
         this.sessions = sessions;
+        this.betaActivity = betaActivity;
     }
 
     @GetMapping("/api/auth/csrf")
@@ -64,6 +67,7 @@ class IdentityController {
             context.setAuthentication(auth);
             SecurityContextHolder.setContext(context);
             contexts.saveContext(context, request, response);
+            betaActivity.record(profile);
             return profile;
         } catch (AuthenticationException ex) {
             throw invalidCredentials();
@@ -72,7 +76,9 @@ class IdentityController {
 
     @GetMapping("/api/me")
     Accounts.Profile me(@AuthenticationPrincipal AccountPrincipal principal) {
-        return accounts.profile(principal.id());
+        var profile = accounts.profile(principal.id());
+        betaActivity.record(profile);
+        return profile;
     }
 
     private ResponseStatusException invalidCredentials() {

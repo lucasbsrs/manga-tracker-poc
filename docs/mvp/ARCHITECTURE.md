@@ -76,3 +76,11 @@ A notificação é gravada na transação da publicação para quem já seguia a
 O workspace Angular em `frontend/` usa URLs relativas sob `/api`. O proxy de desenvolvimento e o Caddy mantêm a mesma origem para sessão e API. O Caddy serve o build estático com fallback para as rotas do Angular. A guarda de navegação consulta `GET /api/me`; o Spring Security aplica a autorização. Cada mutação obtém o CSRF corrente pela API. Nenhum token de sessão é salvo pelo Angular.
 
 Feed, busca, biblioteca, detalhes e perfil apresentam estados de carregamento, erro e vazio. A obra exibe o estado da importação e a cobertura observada. [Execução e testes do frontend](../../frontend/README.md)
+
+## Operação
+
+O Compose de produção mantém um backend com scheduler único, PostgreSQL em rede privada e Caddy como entrada HTTPS. O Actuator usa loopback no contêiner do backend. Imagens versionadas, healthchecks e o backup criptografado externo suportam deploy e recuperação. [Operação e restauração](OPERATIONS.md) · [Orçamento](BUDGET.md)
+
+## Consulta de uma sincronização solicitada
+
+`POST /api/mangas/{id}/sync` retorna `202` com `runId`, `statusUrl` e o mesmo caminho no cabeçalho `Location`. O administrador acompanha a execução pelo caminho retornado, inclusive enquanto ela estiver na fila. Se um processo cair após iniciar a execução, o ID original registra `FAILED` com `INTERRUPTED` e a retomada aparece como nova execução no histórico.

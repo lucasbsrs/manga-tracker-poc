@@ -51,6 +51,12 @@ test('convite, login, busca, biblioteca, histórico, leitura, feed e logout', as
   }, { timeout: 25_000, intervals: [500, 1000, 1600] }).toBeGreaterThanOrEqual(1);
   await expect(page.getByText('Histórico importado', { exact: true })).toBeVisible();
 
+  await page.getByLabel('Idioma', { exact: true }).fill('ja');
+  await page.getByRole('button', { name: 'Filtrar', exact: true }).click();
+  await expect(page.getByText('Nenhum capítulo conhecido neste idioma.')).toBeVisible();
+  await expect(page.getByText('Total oficial desconhecido.')).toBeVisible();
+  await page.getByLabel('Idioma', { exact: true }).fill('pt-br');
+  await page.getByRole('button', { name: 'Filtrar', exact: true }).click();
   const chapter = page.getByRole('listitem').filter({ has: page.getByText('Capítulo 1', { exact: true }) });
   await chapter.getByRole('button', { name: 'Marcar como lido' }).click();
   await expect(page.getByText('Capítulo 1 · Lido nesta visita')).toBeVisible();
@@ -75,7 +81,8 @@ test('convite, login, busca, biblioteca, histórico, leitura, feed e logout', as
   await page.getByLabel('Fonte').selectOption('external');
   await page.getByRole('button', { name: 'Buscar', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('temporariamente indisponível');
-  await page.getByRole('link', { name: 'Biblioteca', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Sua biblioteca continua acessível');
+  await page.getByRole('link', { name: 'Abrir minha biblioteca' }).click();
   await expect(page.getByRole('link', { name: 'Atlas da Meia-Noite' })).toBeVisible();
 
   const fixture = process.env['MANGA_FIXTURE_URL'] ?? 'http://127.0.0.1:18083';

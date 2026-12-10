@@ -19,7 +19,9 @@ public interface SyncStore {
 
     List<Run> runs(long mangaId, int limit, int offset);
 
-    boolean enqueue(long mangaId, Instant requestedAt);
+    Optional<Run> run(long mangaId, long runId);
+
+    Optional<Long> enqueue(long mangaId, Instant requestedAt);
 
     Optional<Tracking> tracking(long mangaId);
 
